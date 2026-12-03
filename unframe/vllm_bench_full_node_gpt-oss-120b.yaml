@@ -4,7 +4,9 @@ description: |
   vLLM throughput benchmark with gpt-oss-120b model using 8 x MI250x GPUs for
   tensor parallel inference. This model is MXFP4 quantized by default. The test
   runs "vllm bench throughput" with 1000 prompts and checks both input token
-  processing and token generation speeds against reference values.
+  processing and token generation speeds against reference values. 1000 warm-up
+  prompts run first, so that kernels that aren't in the compile cache yet are
+  compiled before the measurement.
 
 job:
   - srun
@@ -31,6 +33,7 @@ snippets:
 
       vllm bench throughput \
           --num-prompts 1000 \
+          --num-warmups 1000 \
           --random-input-len 256 \
           --random-output-len 128 \
           --tensor-parallel-size 8 \
