@@ -86,7 +86,7 @@ validate: |
           ok = value <= limit if kind == "max" else value >= limit
           all_ok = all_ok and ok
           parts.append(
-              f"{short} {round(value, 2):g} {res['unit']} ({'<' if kind == 'max' else '>'} {limit:g})"
+              f"{short} {round(value, 2):g} {res['unit']} ({'<' if kind == 'max' else '>'} {limit:g} {unit})"
               + ("" if ok else " (FAIL)")
           )
 
