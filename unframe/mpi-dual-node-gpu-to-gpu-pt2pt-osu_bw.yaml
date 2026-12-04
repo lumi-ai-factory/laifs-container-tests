@@ -17,6 +17,7 @@ job:
   - --gpus-per-node 8
   - --ntasks-per-node 1
   - --nodes 2
+  - --time 00:05:00
   - singularity
   - run
   - "{{ extra_args.sif }}"
