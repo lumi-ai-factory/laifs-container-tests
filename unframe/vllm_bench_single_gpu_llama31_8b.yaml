@@ -9,8 +9,6 @@ description: |
 
 job:
   - srun
-  - --account {{ extra_args.account }}
-  - --partition {{ extra_args.partition }}
   - --time 00:15:00
   - --nodes 1
   - --tasks 1
