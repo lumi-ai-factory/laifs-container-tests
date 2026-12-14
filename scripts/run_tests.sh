@@ -132,11 +132,10 @@ export TORCH_HOME=$PWD/data/torch
 # or don't set --nodes, run in one 4-node allocation at the same time.
 NUM_SINGLE_NODE_GROUPS=${NUM_SINGLE_NODE_GROUPS:-3}
 
-# "<name> <nodes>" for each test with the tag, in the order unframe runs them
+# The tests with the tag, in the order unframe runs them
 TESTS=$(.virtualenvs/unframe/bin/python3 scripts/list_tests.py unframe "$UNFRAME_TAG")
 # "<single|multi> <name> [<name> ...]" for each allocation
-TEST_GROUPS=$(.virtualenvs/unframe/bin/python3 scripts/list_tests.py unframe "$UNFRAME_TAG" \
-    $NUM_SINGLE_NODE_GROUPS out)
+TEST_GROUPS=$(.virtualenvs/unframe/bin/python3 scripts/list_tests.py unframe "$UNFRAME_TAG" $NUM_SINGLE_NODE_GROUPS out)
 
 # Run the given tests in an allocation of <nodes> nodes, and write their report
 # to <report file>. The report starts with the allocated nodes.
@@ -188,7 +187,7 @@ done
 
 # Append the summary and results to the report. With -p, tee still writes the
 # file if stdout is gone, such as after a dropped SSH connection.
-.virtualenvs/unframe/bin/python3 scripts/make_report.py $OUTPUT_DIR unframe $(cut -d' ' -f1 <<< "$TESTS") \
+.virtualenvs/unframe/bin/python3 scripts/make_report.py $OUTPUT_DIR unframe $TESTS \
     | tee -p -a $REPORT_FILE
 
 exit $FAILED

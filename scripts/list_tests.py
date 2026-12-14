@@ -5,19 +5,11 @@
 # Usage: list_tests.py <tests directory> <tag>
 #        list_tests.py <tests directory> <tag> <single-node groups> <output directory>
 #
-# Prints "<name> <nodes>" for each test. Nodes come from --nodes or -N in the
-# test's job, and are 0 if the job doesn't set them.
-#
-# With the number of single-node groups and the output directory of earlier
-# runs, prints instead the groups of tests to run in parallel allocations, a
-# line "<single|multi> <name> [<name> ...]" for each:
-#
-# - Tests that need one node are split into groups that take about as long as
-#   each other: the longest test first, each into the group with the least
-#   work so far. A test's duration comes from its most recent run in the output
-#   directory. A test that hasn't run before counts as the median duration of
-#   the others.
-# - Tests that need more nodes, or don't set them, are in one multi-node group.
+# Prints the name of each test, or with the other arguments, a line
+# "<single|multi> <name> [<name> ...]" for each group of tests to run in its
+# own allocation. Tests with --nodes=1 are split into groups that take about
+# as long as each other, by the durations of their latest runs in the output
+# directory. All other tests are in one multi-node group.
 
 import csv
 import re
@@ -80,8 +72,8 @@ def groups(tests, ngroups, output_dir):
 def main():
     tests = list_tests(sys.argv[1], sys.argv[2])
     if len(sys.argv) == 3:
-        for name, nodes in tests:
-            print(name, nodes)
+        for name, _ in tests:
+            print(name)
         return
 
     ngroups = int(sys.argv[3])
