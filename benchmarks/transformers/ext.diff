@@ -1,0 +1,59 @@
+--- https://raw.githubusercontent.com/huggingface/transformers/708d3e125150569436f8db0ca608a9a47f876814/benchmark_v2/framework/benchmark_runner.py
++++ framework/benchmark_runner.py
+@@ -122,7 +122,7 @@
+         self.text_queue.put(value)
+ 
+     def end(self):
+-        self.timestamps.append(time.perf_counter())
++        # Stream completion is not a generated token.
+         self.text_queue.put(self.stop_signal)
+ 
+     def __iter__(self):
+@@ -253,7 +253,7 @@
+ 
+     def time_generate(
+         self, config: BenchmarkConfig, warmup: bool
+-    ) -> tuple[float, list[float], str, GPURawMetrics | None]:
++    ) -> tuple[float, list[list[float]], str, GPURawMetrics | None]:
+         # Prepare gpu monitoring if needed
+         if config.gpu_monitoring and not warmup:
+             gpu_monitor = GPUMonitor(logger=self.logger)
+@@ -295,7 +295,8 @@
+ 
+         # Compute metrics
+         e2e_latency = wall_time_1 - wall_time_0
+-        timestamps = torch.tensor(timestamps).sub(wall_time_0).tolist()
++        # Subtract in Python precision so large absolute clock values retain token timing differences.
++        timestamps = [[timestamp - wall_time_0 for timestamp in request] for request in timestamps]
+         self.logger.info(
+             f"Time generate done in {e2e_latency:.2f} seconds. Memory usage: {self.torch_accelerator_module.memory_allocated() / 1024**2:.2f} MB"
+         )
+--- https://raw.githubusercontent.com/huggingface/transformers/708d3e125150569436f8db0ca608a9a47f876814/benchmark_v2/framework/data_classes.py
++++ framework/data_classes.py
+@@ -103,7 +103,7 @@
+     def accumulate(
+         self,
+         e2e_latency: float,
+-        timestamps: list[float],
++        timestamps: list[list[float]],
+         shape_and_decoded_output: str,
+         gpu_metrics: GPURawMetrics | None,
+     ) -> None:
+@@ -113,10 +113,15 @@
+         self.shape_and_decoded_outputs.append(shape_and_decoded_output)
+         self.gpu_metrics.append(gpu_metrics)
+ 
+-    def _accumulate_ttft_and_itl(self, timestamps: list[float]) -> None:
++    def _accumulate_ttft_and_itl(self, timestamps: list[list[float]]) -> None:
+         timestamps = np.array(timestamps)
+         tftt = np.min(timestamps[:, 0])
+-        itl = np.mean(timestamps[:, -1] - timestamps[:, 0]) / (timestamps.shape[1] - 1)
++        # A single generated token has no inter-token interval.
++        itl = (
++            np.mean(timestamps[:, -1] - timestamps[:, 0]) / (timestamps.shape[1] - 1)
++            if timestamps.shape[1] > 1
++            else 0.0
++        )
+         self.time_to_first_token.append(tftt)
+         self.inter_token_latency.append(itl)
+ 
