@@ -81,20 +81,21 @@ def split_messages(columns, rows):
     if names is None:
         return columns, rows
 
+    split = [bool(p) and p[0] == names for p in parsed]
     blank = [""] * (len(names) - 1)
-    values = [p[1] if p and p[0] == names else [row[-1]] + blank for row, p in zip(rows, parsed)]
+    values = [p[1] if s else [row[-1]] + blank for row, p, s in zip(rows, parsed, split)]
 
-    # Move a limit that is the same in every row of a column, such as
-    # "(< 10 s)", from the values to the column's name. Empty cells, next to
-    # a message kept whole, don't count.
-    for j, cells in enumerate(list(zip(*values))):
-        found = [LIMIT.search(cell) for cell in cells if cell]
+    # Move a limit that is the same in every split message, such as "(< 10 s)",
+    # from the values to the column's name. Messages kept whole don't count.
+    for j in range(len(names)):
+        found = [LIMIT.search(v[j]) for v, s in zip(values, split) if s]
         limits = {m.group(0) if m else None for m in found}
         if len(limits) == 1 and None not in limits:
             limit = limits.pop()
             names[j] += limit
-            for v in values:
-                v[j] = v[j].replace(limit, "", 1)
+            for v, s in zip(values, split):
+                if s:
+                    v[j] = v[j].replace(limit, "", 1)
 
     return columns[:-1] + names, [row[:-1] + v for row, v in zip(rows, values)]
 
