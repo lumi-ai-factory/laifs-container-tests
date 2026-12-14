@@ -1,16 +1,24 @@
 #!/bin/bash
 
-set -e  # Exit if any command fails
+# Exit if any command fails, including any command of a pipeline
+set -eo pipefail
+
+if [[ $# -lt 3 ]]; then
+    echo "Usage: $0 <Slurm account> <SIF file> <release name> [<unframe tag>]" >&2
+    exit 1
+fi
 
 SLURM_ACCOUNT=$1
 SIF_PATH=$2
 RELEASE_NAME=$3
 UNFRAME_TAG=${4:-release}
 
-# Default to 'standard-g' partition
-if [[ -z "$SLURM_PARTITION" ]]; then
-    SLURM_PARTITION="standard-g"
+if [[ ! -f $SIF_PATH ]]; then
+    echo "$0: SIF file not found: $SIF_PATH" >&2
+    exit 1
 fi
+
+SLURM_PARTITION=${SLURM_PARTITION:-standard-g}
 
 #
 # Print test header
@@ -46,8 +54,10 @@ EOF
 IMAGENET_SOURCE=/appl/local/training/LUMI-AI-Guide/tiny-imagenet-dataset.hdf5
 IMAGENET_TARGET=benchmarks/pytorch/train_images.hdf5
 
+# Copy to a temporary file first, so that an interrupted copy isn't used
 if [ -f $IMAGENET_SOURCE ] && [ ! -f $IMAGENET_TARGET ]; then
-    cp $IMAGENET_SOURCE $IMAGENET_TARGET
+    cp $IMAGENET_SOURCE $IMAGENET_TARGET.tmp
+    mv $IMAGENET_TARGET.tmp $IMAGENET_TARGET
 fi
 
 #
@@ -63,8 +73,13 @@ export PIP_NO_CACHE_DIR=1
 if [ ! -d .virtualenvs/unframe ]; then
     python3.11 -m venv .virtualenvs/unframe
 fi
-.virtualenvs/unframe/bin/pip install \
-    -U pip --force-reinstall -r requirements/unframe.txt 1>&2
+# Install only when the requirements have changed since the last install
+UNFRAME_INSTALLED=.virtualenvs/unframe/requirements.txt
+if ! cmp -s requirements/unframe.txt $UNFRAME_INSTALLED; then
+    .virtualenvs/unframe/bin/pip install \
+        -U pip --force-reinstall -r requirements/unframe.txt 1>&2
+    cp requirements/unframe.txt $UNFRAME_INSTALLED
+fi
 
 # Container
 singularity run -B=$PWD $SIF_PATH bash -c "if [ ! -d .virtualenvs/$IMAGE_NAME ]; then \
@@ -112,24 +127,16 @@ export TORCH_HOME=$PWD/data/torch
 # export GPU_MAX_HW_QUEUES=2
 
 # Single-node tests are split into groups that run in parallel, each in its
-# own 1-node allocation. Tests that need more nodes, or don't set --nodes, run
-# in one 4-node allocation at the same time.
+# own 1-node allocation. The groups take about as long as each other, by the
+# durations of the tests in earlier runs in out/. Tests that need more nodes,
+# or don't set --nodes, run in one 4-node allocation at the same time.
 NUM_SINGLE_NODE_GROUPS=${NUM_SINGLE_NODE_GROUPS:-3}
 
 # "<name> <nodes>" for each test with the tag, in the order unframe runs them
 TESTS=$(.virtualenvs/unframe/bin/python3 scripts/list_tests.py unframe "$UNFRAME_TAG")
-
-SINGLE_NODE_GROUPS=()
-MULTI_NODE_TESTS=()
-i=0
-while read -r name nodes; do
-    [[ -z $name ]] && continue
-    if [[ $nodes == 1 ]]; then
-        SINGLE_NODE_GROUPS[$(( i++ % NUM_SINGLE_NODE_GROUPS ))]+=" $name"
-    else
-        MULTI_NODE_TESTS+=("$name")
-    fi
-done <<< "$TESTS"
+# "<single|multi> <name> [<name> ...]" for each allocation
+TEST_GROUPS=$(.virtualenvs/unframe/bin/python3 scripts/list_tests.py unframe "$UNFRAME_TAG" \
+    $NUM_SINGLE_NODE_GROUPS out)
 
 # Run the given tests in an allocation of <nodes> nodes, and write their report
 # to <report file>. The report starts with the allocated nodes.
@@ -160,24 +167,28 @@ JOB_NAME=laifs-container-tests-$$
 # trap 'scancel --user=$USER --name=$JOB_NAME; exit 130' INT TERM HUP
 
 PIDS=()
-if [[ ${#MULTI_NODE_TESTS[@]} -gt 0 ]]; then
-    run_group 4 $REPORT_DIR/$RELEASE_NAME-multi-node.md "${MULTI_NODE_TESTS[@]}" &
+g=0
+while read -r kind names; do
+    [[ -z $kind ]] && continue
+    if [[ $kind == multi ]]; then
+        run_group 4 $REPORT_DIR/$RELEASE_NAME-multi-node.md $names &
+    else
+        # A background command expands its arguments in its own subshell, so
+        # count the groups here
+        run_group 1 $REPORT_DIR/$RELEASE_NAME-single-node-$g.md $names &
+        g=$(( g + 1 ))
+    fi
     PIDS+=($!)
-fi
-for g in "${!SINGLE_NODE_GROUPS[@]}"; do
-    run_group 1 $REPORT_DIR/$RELEASE_NAME-single-node-$g.md ${SINGLE_NODE_GROUPS[$g]} &
-    PIDS+=($!)
-done
+done <<< "$TEST_GROUPS"
 
 FAILED=0
 for pid in "${PIDS[@]}"; do
     wait $pid || FAILED=1
 done
 
-# Merge the reports in the order unframe would run the tests, and show the
-# nodes of each test under its heading. Add them to the run's report after
-# the header.
-.virtualenvs/unframe/bin/python3 scripts/merge_reports.py $REPORT_DIR $(cut -d' ' -f1 <<< "$TESTS") \
-    | tee -a $REPORT_FILE
+# Append the summary and results to the report. With -p, tee still writes the
+# file if stdout is gone, such as after a dropped SSH connection.
+.virtualenvs/unframe/bin/python3 scripts/make_report.py $OUTPUT_DIR unframe $(cut -d' ' -f1 <<< "$TESTS") \
+    | tee -p -a $REPORT_FILE
 
 exit $FAILED
