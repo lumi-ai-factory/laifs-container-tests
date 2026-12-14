@@ -7,8 +7,6 @@ This repository provides a set of tests for benchmarking container images built 
 The included tests are intended to ensure that the container images perform well for running
 typical deep learning workloads.
 
----
-
 ## Overview
 
 **This repository contains:**
@@ -22,8 +20,6 @@ typical deep learning workloads.
       files.
 - **Scripts** for running sets of tests as well as tracking local changes to external benchmark
   files.
-
----
 
 ## Benchmarks
 
@@ -93,8 +89,6 @@ Updating diff files
 python3 scripts/get_diffs.py
 ```
 
----
-
 ## Usage
 
 ### Obtaining data for benchmarks
@@ -149,14 +143,10 @@ To collect the results of a test from all runs into one CSV file:
 awk 'FNR > 1 || NR == 1' out/<release name>/*/perflogs/*/<test name>.csv
 ```
 
----
-
 ## Contributing
 
 We welcome contributions! Please open an
 [issue](https://github.com/lumi-ai-factory/laifs-container-tests/issues) or submit a pull request.
-
----
 
 ## License
 
