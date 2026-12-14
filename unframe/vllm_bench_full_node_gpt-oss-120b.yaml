@@ -50,19 +50,26 @@ parse: |
 
 validate: |
   def validate(results, params):
-      tot = results.get("total_tokens_per_s")
-      out = results.get("output_tokens_per_s")
+      if not results:
+          return (False, "no results to validate")
 
-      if tot is None:
-          return (False, "no total tokens/s parsed")
-      if out is None:
-          return (False, "no output tokens/s parsed")
+      # <metric>: (<short name in the message>, <minimum tok/s>)
+      limits = {
+          "total_tokens_per_s": ("total", 10500),
+          "output_tokens_per_s": ("output", 3000),
+      }
 
-      min_tot = 10500
-      min_out = 3000
+      all_ok = True
+      parts = []
+      for metric, (short, limit) in limits.items():
+          value = results.get(metric)
+          if value is None:
+              all_ok = False
+              parts.append(f"{short} not parsed")
+              continue
+          ok = value >= limit
+          all_ok = all_ok and ok
+          parts.append(f"{short} {value:.2f} tok/s (> {limit} tok/s)" + ("" if ok else " (FAIL)"))
 
-      ok = (tot >= min_tot) and (out >= min_out)
-      msg = "\n```\nmin_total={} got {:.2f}; min_output={} got {:.2f}\n```".format(min_tot, tot, min_out, out)
-
-      return (ok, msg)
+      return (all_ok, "; ".join(parts))
 
