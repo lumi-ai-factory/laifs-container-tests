@@ -1,10 +1,11 @@
 name: transformers-inference
 tags: [transformers, flash-attention, inference, release]
 description: |
-  Transformers inference with different attention implementations
+  Transformers inference with different attention implementations. Fails if
+  another implementation runs, such as SDPA when flash attention is missing.
 
 params:
-  attn_implementation: [sdpa, flash_attention_2]
+  attn_implementation: [sdpa, flash_attention_2, eager, flex_attention]
 
 job:
   - srun
@@ -24,7 +25,17 @@ snippets:
     content: |
       export HF_HOME=$PWD/data/huggingface
 
-      source .virtualenvs/$(basename $SINGULARITY_NAME .sif)/bin/activate
+      # run_benchmarks.py takes the attention implementation only from a config
+      # file. /tmp is inside the container.
+      CONFIG=/tmp/config_${attn_implementation}.json
+      echo "{\"attn_implementation\": \"${attn_implementation}\"}" > $CONFIG
+
+      # Without flash_attn, the benchmark would use a flash attention kernel
+      # from the Hugging Face Hub if the kernels package is installed
+      if [[ $attn_implementation == flash_attention_2 ]] && ! python3 -c "import flash_attn"; then
+          echo "flash_attn can't be imported"
+          exit 1
+      fi
 
       cd benchmarks/transformers
 
@@ -33,7 +44,7 @@ snippets:
           --batch-size=8 \
           --sequence-length=128 \
           --num-tokens-to-generate=128 \
-          --config-file=config_${attn_implementation}.json \
+          --config-file=$CONFIG \
           --commit-id=556312c \
           --no-gpu-monitoring
 
@@ -49,6 +60,11 @@ parse: |
       }
 
       results = {"attn_implementation": params["attn_implementation"]}
+      results["flash_attn_missing"] = "flash_attn can't be imported" in text
+
+      # The implementation that ran, such as "Config: ..., sdpa attention, ..."
+      match = re.search(r"^Config: .*?, (\S+) attention,", text, re.MULTILINE)
+      results["attn_used"] = match.group(1) if match else None
 
       for key, val in metrics.items():
           match = re.search(fr"{key}.+avg=(\d+\.?\d*)([^\s]+)", text)
@@ -64,29 +80,45 @@ validate: |
   def validate(results, params):
       if not results:
           return (False, "no results to validate")
+      if results.get("flash_attn_missing"):
+          return (False, "flash_attn can't be imported")
 
-      # <metric>: (<short name in the message>, <min or max>, <limit>, <unit>)
-      limits = {
-          "e2e_latency": ("e2e", "max", 10.0, "s"),
-          "time_to_first_token": ("ttft", "max", 500.0, "ms"),
-          "inter_token_latency": ("itl", "max", 50.0, "ms"),
-          "throughput": ("throughput", "min", 200.0, "tok/s"),
+      # <metric>: (<short name in the message>, <min or max>, <unit>)
+      metrics = {
+          "e2e_latency": ("e2e", "max", "s"),
+          "time_to_first_token": ("ttft", "max", "ms"),
+          "inter_token_latency": ("itl", "max", "ms"),
+          "throughput": ("throughput", "min", "tok/s"),
       }
+      requested = params["attn_implementation"]
+      limits = {"e2e_latency": 10.0, "time_to_first_token": 500.0, "inter_token_latency": 50.0, "throughput": 200.0}
+      # Until measured, eager and flex_attention need 75 % of the performance:
+      # latencies divided and throughput multiplied by 0.75
+      if requested not in ("sdpa", "flash_attention_2"):
+          limits = {m: v / 0.75 if metrics[m][1] == "max" else v * 0.75 for m, v in limits.items()}
 
       # One line per permutation, so that the report's table stays aligned
       all_ok = True
       parts = []
-      for metric, (short, kind, limit, unit) in limits.items():
+
+      # The benchmark falls back to SDPA when flash attention isn't available
+      used = results.get("attn_used")
+      if used != requested:
+          all_ok = False
+          parts.append(f"ran {used or 'unknown'} instead of {requested}")
+
+      for metric, (short, kind, unit) in metrics.items():
           res = results.get(metric)
           if res is None:
               all_ok = False
               parts.append(f"{short} not parsed")
               continue
           value = res["value"]
+          limit = limits[metric]
           ok = value <= limit if kind == "max" else value >= limit
           all_ok = all_ok and ok
           parts.append(
-              f"{short} {round(value, 2):g} {res['unit']} ({'<' if kind == 'max' else '>'} {limit:g} {unit})"
+              f"{short} {round(value, 2):g} {res['unit']} ({'<' if kind == 'max' else '>'} {limit:.3g} {unit})"
               + ("" if ok else " (FAIL)")
           )
 
