@@ -48,9 +48,17 @@ parse: |
 
 validate: |
   def validate(results, params):
-      # No limits until the test has run successfully: only report the speeds
-      total = results.get("total_tokens_per_s")
-      output = results.get("output_tokens_per_s")
-      if total is None:
-          return (False, "throughput not parsed")
-      return (True, f"total {total:.2f} tok/s; output {output:.2f} tok/s")
+      # (<name>, <value>, "<" for a maximum or ">" for a minimum, <limit>, <unit>)
+      checks = [
+          ("total", results.get("total_tokens_per_s"), ">", 9000, " tok/s"),
+          ("output", results.get("output_tokens_per_s"), ">", 2500, " tok/s"),
+      ]
+
+      def check(name, value, op, limit, unit):
+          if value is None:
+              return False, f"{name} not parsed"
+          ok = value <= limit if op == "<" else value >= limit
+          return ok, f"{name} {round(value, 2):.10g}{unit} ({op} {limit:g}{unit})" + ("" if ok else " (FAIL)")
+
+      oks, messages = zip(*[check(*c) for c in checks])
+      return (all(oks), "; ".join(messages))
