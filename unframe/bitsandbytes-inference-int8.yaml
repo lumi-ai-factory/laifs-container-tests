@@ -30,7 +30,7 @@ snippets:
           --configs int8 \
           --batches=8 \
           --iterations=1 \
-          --warmup-runs=0 \
+          --warmup-runs=1 \
 
 parse: |
   def parse(text, params):
