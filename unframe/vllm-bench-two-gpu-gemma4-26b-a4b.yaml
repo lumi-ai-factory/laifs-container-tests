@@ -1,0 +1,56 @@
+name: vllm-bench-two-gpu-gemma4-26b-a4b
+tags: [vllm, vllm_gemma, release]
+description: |
+  vLLM throughput of the Gemma 4 26B-A4B mixture-of-experts model on two MI250x
+  GPUs with tensor parallelism, measured with 1000 prompts after 1000 warm-up
+  prompts.
+
+job:
+  - srun
+  - --time 00:20:00
+  - --nodes 1
+  - --tasks 1
+  - --gpus-per-task 2
+  # The CPU share of two GPUs in a node
+  - --cpus-per-task 14
+  - singularity
+  - run
+  - --env MAP_HIP_TO_ROCR_VISIBLE_DEVICES=1
+  - "{{ extra_args.sif }}"
+  - bash -c
+  - "{{ snippet.script }}"
+
+snippets:
+  - name: script
+    content: |
+      export HF_HOME=$PWD/data/huggingface
+      # Don't capture the CUDA graphs a second time to measure their memory.
+      export VLLM_MEMORY_PROFILER_ESTIMATE_CUDAGRAPHS=0
+
+      vllm bench throughput \
+          --num-prompts 1000 \
+          --num-warmups 1000 \
+          --random-input-len 256 \
+          --random-output-len 128 \
+          --tensor-parallel-size 2 \
+          --model google/gemma-4-26B-A4B-it \
+          --dataset-name random
+
+parse: |
+  def parse(text, params):
+      import re
+
+      m = re.search(r"Throughput:\s*[\d.]+\s*requests/s,\s*([\d.]+)\s*total tokens/s,\s*([\d.]+)\s*output tokens/s", text)
+      return {
+          "total_tokens_per_s": float(m.group(1)) if m else None,
+          "output_tokens_per_s": float(m.group(2)) if m else None,
+      }
+
+validate: |
+  def validate(results, params):
+      # No limits until the test has run successfully: only report the speeds
+      total = results.get("total_tokens_per_s")
+      output = results.get("output_tokens_per_s")
+      if total is None:
+          return (False, "throughput not parsed")
+      return (True, f"total {total:.2f} tok/s; output {output:.2f} tok/s")

@@ -77,6 +77,7 @@ benchmark files. The Unframe tests listed for each benchmark can be found under 
     - Tests:
         - `vllm-bench-single-gpu-llama31-8b`
         - `vllm-bench-full-node-gpt-oss-120b`
+        - `vllm-bench-two-gpu-gemma4-26b-a4b`
 
 For more detailed information, see the `ext.json` and `ext.diff` files included in each
 benchmark directory. The `ext.json` file contains permalinks to all files obtained from an
