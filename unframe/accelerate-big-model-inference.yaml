@@ -38,20 +38,17 @@ parse: |
 
 validate: |
   def validate(results, params):
-      load_t = results.get("model_loading_time_s")
-      tok_t = results.get("avg_generation_time_per_token_s")
+      # (<name>, <value>, "<" for a maximum or ">" for a minimum, <limit>, <unit>)
+      checks = [
+          ("load", results.get("model_loading_time_s"), "<", 300, " s"),
+          ("per_token", results.get("avg_generation_time_per_token_s"), "<", 0.2, " s"),
+      ]
 
-      if load_t is None:
-          return (False, "no model loading time parsed")
-      if tok_t is None:
-          return (False, "no avg generation time/token parsed")
+      def check(name, value, op, limit, unit):
+          if value is None:
+              return False, f"{name} not parsed"
+          ok = value <= limit if op == "<" else value >= limit
+          return ok, f"{name} {round(value, 2):g}{unit} ({op} {limit:g}{unit})" + ("" if ok else " (FAIL)")
 
-      # Params not required per your note; defaults are conservative.
-      max_load_s = params.get("max_model_loading_time_s", 300)
-      max_tok_s  = params.get("max_avg_generation_time_per_token_s", 0.2)
-
-      ok = (load_t <= max_load_s) and (tok_t <= max_tok_s)
-      msg = "\n```\nmax_load={}s got {:.2f}s; max_tok={}s got {:.3f}s\n```".format(
-          max_load_s, load_t, max_tok_s, tok_t
-      )
-      return (ok, msg)
+      oks, messages = zip(*[check(*c) for c in checks])
+      return (all(oks), "; ".join(messages))

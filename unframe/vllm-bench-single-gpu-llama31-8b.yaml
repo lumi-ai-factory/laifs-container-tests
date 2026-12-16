@@ -1,11 +1,8 @@
 name: vllm-bench-single-gpu-llama31-8b
 tags: [vllm, vllm_8b, release]
 description: |
-  vLLM throughput benchmark using single MI250x GPU and unquantized Llama-3.1-8B
-  model. This test runs "vllm bench throughput" with 1000 prompts and checks input
-  token processing and output token generation speeds against reference values.
-  1000 warm-up prompts run first, so that kernels that aren't in the compile
-  cache yet are compiled before the measurement.
+  vLLM throughput of the unquantized Llama-3.1-8B model on one MI250x GPU,
+  measured with 1000 prompts after 1000 warm-up prompts.
 
 job:
   - srun
@@ -49,26 +46,11 @@ parse: |
 
 validate: |
   def validate(results, params):
-      if not results:
-          return (False, "no results to validate")
-
-      # <metric>: (<short name in the message>, <minimum tok/s>)
-      limits = {
-          "total_tokens_per_s": ("total", 5000),
-          "output_tokens_per_s": ("output", 1500),
-      }
-
-      all_ok = True
-      parts = []
-      for metric, (short, limit) in limits.items():
-          value = results.get(metric)
-          if value is None:
-              all_ok = False
-              parts.append(f"{short} not parsed")
-              continue
-          ok = value >= limit
-          all_ok = all_ok and ok
-          parts.append(f"{short} {value:.2f} tok/s (> {limit} tok/s)" + ("" if ok else " (FAIL)"))
-
-      return (all_ok, "; ".join(parts))
-
+      total = results.get("total_tokens_per_s")
+      output = results.get("output_tokens_per_s")
+      if total is None:
+          return (False, "throughput not parsed")
+      # (<name>, <value>, <minimum tok/s>)
+      checks = [("total", total, 5000), ("output", output, 1500)]
+      parts = [f"{n} {v:.2f} tok/s (> {m} tok/s)" + ("" if v >= m else " (FAIL)") for n, v, m in checks]
+      return (all(v >= m for _, v, m in checks), "; ".join(parts))

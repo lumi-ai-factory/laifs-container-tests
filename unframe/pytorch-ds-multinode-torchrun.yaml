@@ -48,54 +48,30 @@ parse: |
       import re
       from statistics import mean
 
-      results = {
-          "loss_avg": {
-              "pattern": r"Loss: (\d+\.\d+)",
-              "values": [],
-          },
-          "acc_avg": {
-              "pattern": r"Accuracy: (\d+\.\d+)",
-              "values": [],
-          },
-          "time_avg": {
-              "pattern": r"Time: (\d+\.\d+)",
-              "values": [],
-          },
+      def avg(pattern):
+          values = [float(v) for v in re.findall(pattern, text)]
+          return mean(values) if values else None
+
+      return {
+          "loss_avg": avg(r"Loss: (\d+\.\d+)"),
+          "acc_avg": avg(r"Accuracy: (\d+\.\d+)"),
+          "time_avg": avg(r"Time: (\d+\.\d+)"),
       }
-
-      for key, val in results.items():
-          results[key]["values"] = [
-              float(s) for s in re.findall(val["pattern"], text)
-          ]
-
-      return {k: mean(v["values"]) for k, v in results.items()}
 
 validate: |
   def validate(results, params):
-      if not results:
-          return (False, "no results to validate")
+      # (<name>, <value>, "<" for a maximum or ">" for a minimum, <limit>, <unit>)
+      checks = [
+          ("loss", results.get("loss_avg"), "<", 5, ""),
+          ("accuracy", results.get("acc_avg"), ">", 5, " %"),
+          ("time", results.get("time_avg"), "<", 60, " s"),
+      ]
 
-      # <metric>: (<short name in the message>, <min or max>, <limit>, <unit>)
-      limits = {
-          "loss_avg": ("loss", "max", 5.0, ""),
-          "acc_avg": ("accuracy", "min", 5.0, "%"),
-          "time_avg": ("time", "max", 60.0, "s"),
-      }
-
-      all_ok = True
-      parts = []
-      for metric, (short, kind, limit, unit) in limits.items():
-          value = results.get(metric)
+      def check(name, value, op, limit, unit):
           if value is None:
-              all_ok = False
-              parts.append(f"{short} not parsed")
-              continue
-          ok = value <= limit if kind == "max" else value >= limit
-          all_ok = all_ok and ok
-          parts.append(
-              f"{short} {round(value, 2):g} {unit}".rstrip()
-              + f" ({'<' if kind == 'max' else '>'} {limit:g} {unit}".rstrip() + ")"
-              + ("" if ok else " (FAIL)")
-          )
+              return False, f"{name} not parsed"
+          ok = value <= limit if op == "<" else value >= limit
+          return ok, f"{name} {round(value, 2):g}{unit} ({op} {limit:g}{unit})" + ("" if ok else " (FAIL)")
 
-      return (all_ok, "; ".join(parts))
+      oks, messages = zip(*[check(*c) for c in checks])
+      return (all(oks), "; ".join(messages))

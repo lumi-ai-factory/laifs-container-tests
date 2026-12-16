@@ -29,57 +29,35 @@ snippets:
 parse: |
   def parse(text, params):
       import re
-      def f(p):
-          m = re.search(p, text, re.S | re.M)
+
+      def value(pattern):
+          m = re.search(pattern, text)
           return float(m.group(1)) if m else None
 
-      def i(p):
-          m = re.search(p, text, re.S | re.M)
-          return int(m.group(1)) if m else None
-
-      def last_gb(p):
-          v = None
-          for m in re.finditer(p, text, re.S | re.M):
-              v = float(m.group(1))
-          return v
-
       return {
-          "unquant_time_s": f(r"Unquantized generation time:\s*([\d.]+)s"),
-          "unquant_tps": f(r"Unquantized tokens/sec:\s*([\d.]+)"),
-          "quant_time_s": f(r"Quantized generation time:\s*([\d.]+)s"),
-          "quant_tps": f(r"Quantized tokens/sec:\s*([\d.]+)"),
-          "completion_tokens": i(r"Completion tokens:\s*(\d+)"),
-          "xent_loss": f(r"Cross-entropy loss:\s*([\d.]+)"),
-          "perplexity": f(r"Perplexity:\s*([\d.]+)"),
-          "unquant_param_gb": last_gb(r"Unquantized param size:\s*([\d.]+)\s*GB"),
-          "quant_param_gb": last_gb(r"Quantized param size:\s*([\d.]+)\s*GB"),
+          "unquant_tps": value(r"Unquantized tokens/sec:\s*([\d.]+)"),
+          "quant_tps": value(r"Quantized tokens/sec:\s*([\d.]+)"),
+          "xent_loss": value(r"Cross-entropy loss:\s*([\d.]+)"),
+          "perplexity": value(r"Perplexity:\s*([\d.]+)"),
+          "completion_tokens": value(r"Completion tokens:\s*(\d+)"),
       }
 
 validate: |
   def validate(results, params):
-      # Required fields
-      need = ["unquant_tps", "quant_tps", "xent_loss", "perplexity", "completion_tokens"]
-      missing = [k for k in need if results.get(k) is None]
-      if missing:
-          return (False, "missing fields: " + ", ".join(missing))
+      # (<name>, <value>, "<" for a maximum or ">" for a minimum, <limit>, <unit>)
+      checks = [
+          ("unquantized", results.get("unquant_tps"), ">", 15, " tok/s"),
+          ("quantized", results.get("quant_tps"), ">", 5, " tok/s"),
+          ("cross-entropy", results.get("xent_loss"), "<", 0.5, ""),
+          ("perplexity", results.get("perplexity"), "<", 1.7, ""),
+          ("tokens", results.get("completion_tokens"), ">", 25, ""),
+      ]
 
-      min_unquant_tps = 15.0
-      min_quant_tps   = 5.0
-      max_xent_loss   = 0.5
-      max_perplexity  = 1.7
-      min_tokens      = 25.0
+      def check(name, value, op, limit, unit):
+          if value is None:
+              return False, f"{name} not parsed"
+          ok = value <= limit if op == "<" else value >= limit
+          return ok, f"{name} {round(value, 2):g}{unit} ({op} {limit:g}{unit})" + ("" if ok else " (FAIL)")
 
-      uq = results["unquant_tps"]
-      q  = results["quant_tps"]
-      xl = results["xent_loss"]
-      pp = results["perplexity"]
-      ct = results["completion_tokens"]
-
-      ok = (uq >= min_unquant_tps) and (q >= min_quant_tps) and (xl <= max_xent_loss) and (pp <= max_perplexity) and (ct >= min_tokens)
-
-      msg = (
-          "\n```\nmin_uq_tps={:.2f}/{}, min_q_tps={:.2f}/{}, max_xent={:.6f}/{}, max_ppl={:.4f}/{}, min_tokens={}/{}\n```"
-      ).format(uq, min_unquant_tps, q, min_quant_tps, xl, max_xent_loss, pp, max_perplexity, ct, min_tokens)
-
-      return (ok, msg)
-
+      oks, messages = zip(*[check(*c) for c in checks])
+      return (all(oks), "; ".join(messages))

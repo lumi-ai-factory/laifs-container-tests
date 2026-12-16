@@ -36,71 +36,35 @@ parse: |
   def parse(text, params):
       import json
 
-      data = None
-      for line in text.splitlines()[::-1]:
-          try:
+      # optimum-benchmark's report, a line of JSON at the end of the output
+      for line in reversed(text.splitlines()):
+          if line.startswith('{"load_model"'):
               data = json.loads(line)
-              break
-          except:
-              continue
-
-      if data:
-          return {
-              "load_model_latency": {
-                  "value": data["load_model"]["latency"]["mean"],
-                  "unit": data["load_model"]["latency"]["unit"],
-              },
-              "generate_throughput": {
-                  "value": data["generate"]["throughput"]["value"],
-                  "unit": data["generate"]["throughput"]["unit"],
-              },
-              "prefill_throughput": {
-                  "value": data["prefill"]["throughput"]["value"],
-                  "unit": data["prefill"]["throughput"]["unit"],
-              },
-              "decode_throughput": {
-                  "value": data["decode"]["throughput"]["value"],
-                  "unit": data["decode"]["throughput"]["unit"],
-              },
-              "per_token_latency": {
-                  "value": data["per_token"]["latency"]["mean"],
-                  "unit": data["per_token"]["latency"]["unit"],
-              },
-          }
+              return {
+                  "load_s": data["load_model"]["latency"]["mean"],
+                  "generate_samples_per_s": data["generate"]["throughput"]["value"],
+                  "prefill_samples_per_s": data["prefill"]["throughput"]["value"],
+                  "decode_tokens_per_s": data["decode"]["throughput"]["value"],
+                  "per_token_s": data["per_token"]["latency"]["mean"],
+              }
+      return {}
 
 validate: |
   def validate(results, params):
-      import json
+      # (<name>, <value>, "<" for a maximum or ">" for a minimum, <limit>, <unit>)
+      checks = [
+          ("load", results.get("load_s"), "<", 300, " s"),
+          ("generate", results.get("generate_samples_per_s"), ">", 50, " samples/s"),
+          ("prefill", results.get("prefill_samples_per_s"), ">", 2.5, " samples/s"),
+          ("decode", results.get("decode_tokens_per_s"), ">", 75, " tok/s"),
+          ("per_token", results.get("per_token_s"), "<", 1, " s"),
+      ]
 
-      if not results:
-          return (False, "no results to validate")
+      def check(name, value, op, limit, unit):
+          if value is None:
+              return False, f"{name} not parsed"
+          ok = value <= limit if op == "<" else value >= limit
+          return ok, f"{name} {round(value, 2):g}{unit} ({op} {limit:g}{unit})" + ("" if ok else " (FAIL)")
 
-      limits = {
-          "load_model_latency": {"type": "max", "unit": "s", "value": 300.0},
-          "generate_throughput": {"type": "min", "unit": "samples/s", "value": 50.0},
-          "prefill_throughput": {"type": "min", "unit": "samples/s", "value": 2.5},
-          "decode_throughput": {"type": "min", "unit": "tokens/s", "value": 75},
-          "per_token_latency": {"type": "max", "unit": "s", "value": 1.0},
-      }
-
-      all_ok = True
-      validate_res = {}
-
-      for metric, limit in limits.items():
-          res = results[metric]
-          ok = True
-
-          if (
-              limit["type"] == "max" and res["value"] > limit["value"]
-              or limit["type"] == "min" and res["value"] < limit["value"]
-          ):
-              ok = False
-              all_ok = False
-
-          validate_res[metric] = {
-              "limit": f"{round(limit['value'], 2)} {limit['unit']}".strip() + f" ({limit['type']})",
-              "value": f"{round(res['value'], 2)} {res['unit']}".strip(),
-              "status": "pass" if ok else "fail",
-          }
-
-      return (all_ok, "\n```json\n" + json.dumps(validate_res, indent=4) + "\n```")
+      oks, messages = zip(*[check(*c) for c in checks])
+      return (all(oks), "; ".join(messages))
