@@ -64,7 +64,7 @@ validate: |
           if value is None:
               return False, f"{name} not parsed"
           ok = value <= limit if op == "<" else value >= limit
-          return ok, f"{name} {round(value, 2):g}{unit} ({op} {limit:g}{unit})" + ("" if ok else " (FAIL)")
+          return ok, f"{name} {round(value, 2):.10g}{unit} ({op} {limit:g}{unit})" + ("" if ok else " (FAIL)")
 
       oks, messages = zip(*[check(*c) for c in checks])
       return (all(oks), "; ".join(messages))
