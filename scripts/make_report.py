@@ -63,11 +63,13 @@ def format_table(columns, rows, param_align="---:"):
 
 def parse_message(message):
     """Return the names and values of a message of the form
-    "<name> <value>; <name> <value>; ...", or None for other messages."""
+    "<name> <value>; <name> <value>; ...", or None for other messages. A
+    message with one name counts only if its value starts with a digit, so
+    that a message such as "bandwidth not parsed" stays whole."""
     if ERROR.match(message):
         return None
     parts = [p.split(None, 1) for p in message.split("; ")]
-    if len(parts) > 1 and all(len(p) == 2 for p in parts):
+    if all(len(p) == 2 for p in parts) and (len(parts) > 1 or parts[0][1][:1].isdigit()):
         return [p[0] for p in parts], [p[1] for p in parts]
     return None
 
@@ -170,6 +172,13 @@ class Test:
             problems.append(f"{len(limited)} of {self.permutations} permutations reached a Slurm time limit")
         elif limited:
             problems.append(f"Slurm {limited[0]} time limit reached")
+        elif self.result and self.result[0] != "PASS":
+            # The failed parts of a message such as "load 312 s (< 300 s) (FAIL); ..."
+            for part in self.result[1].split("; "):
+                if part.endswith(" (FAIL)"):
+                    problems.append(part.removesuffix(" (FAIL)"))
+                elif part.endswith(" not parsed"):
+                    problems.append(part)
         return problems
 
 
@@ -179,10 +188,13 @@ def read_specs(tests_dir):
     for path in sorted(Path(tests_dir).glob("*.yaml")):
         try:
             spec = yaml.safe_load(path.read_text())
-        except yaml.YAMLError:
+        except yaml.YAMLError as e:
+            print(f"make_report.py: skipping {path}: {e}", file=sys.stderr)
             continue
         if isinstance(spec, dict):
             specs[spec.get("name") or path.stem] = spec
+        else:
+            print(f"make_report.py: skipping {path}: not a test specification", file=sys.stderr)
     return specs
 
 
@@ -244,7 +256,6 @@ def mark_time_limits(rows, sections):
     time limit, and note the time limit at the start of its message. The rows
     and outputs of the permutations are matched by their parameters, in
     order."""
-    sections = list(sections)
     for row in rows:
         # unframe doesn't run a permutation with a spec error, so it has no output
         if row["message"].startswith("spec error"):
@@ -273,14 +284,16 @@ def group_tests(tests):
     """Split the tests into groups of consecutive tests that are shown in one
     table: tests without parameters, whose names start with the same word and
     whose messages have the same names. A message without the names, such as
-    an error, doesn't end the group."""
+    an error, doesn't end the group, if at least two tests in the group have
+    the names. Every other test is a group of its own."""
     groups = []
     for test in tests:
         if groups and fits(groups[-1], test):
             groups[-1].append(test)
         else:
             groups.append([test])
-    return groups
+    return [g for group in groups
+            for g in ([group] if sum(bool(test.metrics) for test in group) >= 2 else [[test] for test in group])]
 
 
 def fits(group, test):
@@ -317,7 +330,12 @@ def test_section(test):
     elif test.metrics:
         lines += format_table(["status", "message"], [list(test.result)])
     else:
-        lines += [f"[{row['status']}] {row['message']}".rstrip() for row in test.rows]
+        for row in test.rows:
+            message = row["message"].rstrip()
+            # A message that starts on a line of its own, such as a table,
+            # comes after a blank line
+            separator = "\n" if message.startswith("\n") else " "
+            lines.append(f"[{row['status']}]{separator}{message}".rstrip())
 
     if 0 < len(test.rows) < test.permutations:
         lines += ["", f"Only {len(test.rows)} of {test.permutations} permutations have results, "
@@ -351,33 +369,21 @@ def main():
     targets = {}
     seen = {"summary": 0}
     for group in group_tests(tests):
-        if len(group) > 1 and any(test.metrics for test in group):
-            parts = [(group_section(group), group)]
-        else:
-            parts = [(test_section(test), [test]) for test in group]
-        for (heading, lines), members in parts:
-            target = anchor(heading, seen)
-            targets.update((test.name, target) for test in members)
-            sections.append((heading, lines))
+        heading, lines = group_section(group) if len(group) > 1 else test_section(group[0])
+        target = anchor(heading, seen)
+        targets.update((test.name, target) for test in group)
+        sections.append((heading, lines))
 
     failed = [test for test in tests if not test.passed]
-    print()
-    print("## Summary")
-    print()
-    print(f"{len(tests) - len(failed)} of {len(tests)} tests passed.")
+    report = ["", "## Summary", "", f"{len(tests) - len(failed)} of {len(tests)} tests passed."]
     if failed:
-        print()
-        print("Failed:")
-        print()
+        report += ["", "Failed:", ""]
         for test in failed:
             problems = test.problems()
-            print(f"- [{test.name}](#{targets[test.name]})" + (": " + ", ".join(problems) if problems else ""))
-
+            report.append(f"- [{test.name}](#{targets[test.name]})" + (": " + "; ".join(problems) if problems else ""))
     for heading, lines in sections:
-        print()
-        print(f"## {heading}")
-        print()
-        print("\n".join(lines).rstrip())
+        report += ["", f"## {heading}", "", "\n".join(lines).rstrip()]
+    print("\n".join(report))
 
 
 if __name__ == "__main__":
