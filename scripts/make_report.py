@@ -7,8 +7,9 @@
 #
 # Reads from the output directory:
 #   perflogs/  the status, message and duration of each permutation
-#   reports/   the nodes of each test ("Nodes: ..." and "## <name>" lines)
-#   stdio/     the output of each permutation, to detect Slurm time limits
+#   reports/   the nodes of each test's allocation ("Nodes: ..." and "## <name>" lines)
+#   stdio/     the output of each permutation, to detect Slurm time limits, and
+#              the nodes it ran on, from scripts/task_prolog.sh
 # and the description and parameters of each test from its YAML file.
 #
 # A message of the form "<name> <value>; <name> <value>; ..." is shown as a
@@ -37,6 +38,9 @@ LIMIT = re.compile(r" \([<>]=?[^()]*\)")
 TIME_LIMIT = re.compile(r"\*\*\* (JOB|STEP) \S+ ON \S+ CANCELLED AT \S+ DUE TO TIME LIMIT")
 # The line that ends the output of a permutation in unframe's stdio files
 SECTION_END = re.compile(r"#{40}\n(?=params:\n|\Z)")
+# The nodes of a job step in its output, from scripts/task_prolog.sh, such
+# as "Nodes: nid[005171-005172]", or "0: Nodes: ..." with srun --label
+STEP_NODES = re.compile(r"^(?:\d+: )?Nodes: (\S+)$", re.MULTILINE)
 
 NO_RESULTS = "No results, see the error output of the test run"
 
@@ -251,6 +255,17 @@ def read_stdio(output_dir, name):
     return sections
 
 
+def step_nodes(sections):
+    """The nodes of the job steps of a test, from their outputs, or None for
+    outputs without them, such as from older runs."""
+    found = []
+    for _, output in sections:
+        for nodes in STEP_NODES.findall(output):
+            if nodes not in found:
+                found.append(nodes)
+    return ", ".join(found) or None
+
+
 def mark_time_limits(rows, sections):
     """Fail each permutation whose output shows that Slurm cancelled it at a
     time limit, and note the time limit at the start of its message. The rows
@@ -361,8 +376,11 @@ def main():
     tests = []
     for name in names:
         rows = read_perflog(output_dir, name)
-        mark_time_limits(rows, read_stdio(output_dir, name))
-        tests.append(Test(name, specs.get(name, {}), nodes.get(name), rows))
+        outputs = read_stdio(output_dir, name)
+        # The nodes the test ran on, or else those of its allocation
+        test_nodes = step_nodes(outputs) or nodes.get(name)
+        mark_time_limits(rows, outputs)
+        tests.append(Test(name, specs.get(name, {}), test_nodes, rows))
 
     # The sections of the report, and the link target of each test
     sections = []
