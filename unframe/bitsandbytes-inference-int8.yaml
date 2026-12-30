@@ -24,7 +24,7 @@ snippets:
       cd benchmarks/bitsandbytes
 
       python3 inference_benchmark.py \
-          LumiOpen/Llama-Poro-2-8B-Base \
+          LumiOpen/Llama-Poro-2-8B-base \
           --configs int8 \
           --batches=8 \
           --iterations=1 \
