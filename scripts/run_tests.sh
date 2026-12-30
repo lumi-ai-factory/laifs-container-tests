@@ -85,14 +85,15 @@ mkdir -p .virtualenvs
 # Don't fill the pip cache in $HOME.
 export PIP_NO_CACHE_DIR=1
 
-# Unframe
-if [ ! -d .virtualenvs/unframe ]; then
-    python3.11 -m venv .virtualenvs/unframe
+# Unframe, and Python for the scripts that run outside the container
+UNFRAME_VENV=.virtualenvs/unframe
+if [ ! -d $UNFRAME_VENV ]; then
+    python3.11 -m venv $UNFRAME_VENV
 fi
 # Install only when the requirements have changed since the last install
-UNFRAME_INSTALLED=.virtualenvs/unframe/requirements.txt
+UNFRAME_INSTALLED=$UNFRAME_VENV/requirements.txt
 if ! cmp -s requirements/unframe.txt $UNFRAME_INSTALLED; then
-    .virtualenvs/unframe/bin/pip install \
+    $UNFRAME_VENV/bin/pip install \
         -U pip --force-reinstall -r requirements/unframe.txt 1>&2
     cp requirements/unframe.txt $UNFRAME_INSTALLED
 fi
@@ -132,10 +133,13 @@ export SLURM_TASK_PROLOG=$PWD/scripts/task_prolog.sh
 # or don't set --nodes, run in one 4-node allocation at the same time.
 NUM_SINGLE_NODE_GROUPS=${NUM_SINGLE_NODE_GROUPS:-3}
 
+list_tests() {
+    $UNFRAME_VENV/bin/python3 scripts/list_tests.py unframe "$UNFRAME_TAG" "$@"
+}
 # The tests with the tag, in the order unframe runs them
-TESTS=$(.virtualenvs/unframe/bin/python3 scripts/list_tests.py unframe "$UNFRAME_TAG")
+TESTS=$(list_tests)
 # "<single|multi> <name> [<name> ...]" for each allocation
-TEST_GROUPS=$(.virtualenvs/unframe/bin/python3 scripts/list_tests.py unframe "$UNFRAME_TAG" $NUM_SINGLE_NODE_GROUPS out)
+TEST_GROUPS=$(list_tests $NUM_SINGLE_NODE_GROUPS out)
 
 # Run the given tests in an allocation of <nodes> nodes, and write their report
 # to <report file>. The report starts with the allocated nodes.
@@ -155,7 +159,7 @@ run_group() {
         --nodes=$nodes \
         --time $JOB_TIMELIMIT \
         bash -c 'echo "Nodes: $SLURM_JOB_NODELIST"; exec "$@"' _ \
-        .virtualenvs/unframe/bin/unframe \
+        $UNFRAME_VENV/bin/unframe \
         --dir unframe --tag $UNFRAME_TAG --prefix $OUTPUT_DIR --sysenv $SYSTEM_NAME --extra-args "{\"sif\": \"${SIF_PATH}\"}" \
         "${name_args[@]}" > $report
 }
@@ -187,7 +191,7 @@ done
 
 # Append the summary and results to the report. With -p, tee still writes the
 # file if stdout is gone, such as after a dropped SSH connection.
-.virtualenvs/unframe/bin/python3 scripts/make_report.py $OUTPUT_DIR unframe $TESTS \
+$UNFRAME_VENV/bin/python3 scripts/make_report.py $OUTPUT_DIR unframe $TESTS \
     | tee -p -a $REPORT_FILE
 
 exit $FAILED
