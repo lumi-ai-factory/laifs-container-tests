@@ -1,7 +1,7 @@
 {
-    "run_benchmarks.py": "https://raw.githubusercontent.com/huggingface/transformers/708d3e125150569436f8db0ca608a9a47f876814/benchmark_v2/run_benchmarks.py",
-    "framework/benchmark_config.py": "https://raw.githubusercontent.com/huggingface/transformers/708d3e125150569436f8db0ca608a9a47f876814/benchmark_v2/framework/benchmark_config.py",
-    "framework/benchmark_runner.py": "https://raw.githubusercontent.com/huggingface/transformers/708d3e125150569436f8db0ca608a9a47f876814/benchmark_v2/framework/benchmark_runner.py",
-    "framework/data_classes.py": "https://raw.githubusercontent.com/huggingface/transformers/708d3e125150569436f8db0ca608a9a47f876814/benchmark_v2/framework/data_classes.py",
-    "framework/hardware_metrics.py": "https://raw.githubusercontent.com/huggingface/transformers/708d3e125150569436f8db0ca608a9a47f876814/benchmark_v2/framework/hardware_metrics.py"
+    "run_benchmarks.py": "https://raw.githubusercontent.com/huggingface/transformers/7ad60adc9e337c2e2378581f0200417c2f1b0a17/benchmark_v2/run_benchmarks.py",
+    "framework/benchmark_config.py": "https://raw.githubusercontent.com/huggingface/transformers/7ad60adc9e337c2e2378581f0200417c2f1b0a17/benchmark_v2/framework/benchmark_config.py",
+    "framework/benchmark_runner.py": "https://raw.githubusercontent.com/huggingface/transformers/7ad60adc9e337c2e2378581f0200417c2f1b0a17/benchmark_v2/framework/benchmark_runner.py",
+    "framework/data_classes.py": "https://raw.githubusercontent.com/huggingface/transformers/7ad60adc9e337c2e2378581f0200417c2f1b0a17/benchmark_v2/framework/data_classes.py",
+    "framework/hardware_metrics.py": "https://raw.githubusercontent.com/huggingface/transformers/7ad60adc9e337c2e2378581f0200417c2f1b0a17/benchmark_v2/framework/hardware_metrics.py"
 }
