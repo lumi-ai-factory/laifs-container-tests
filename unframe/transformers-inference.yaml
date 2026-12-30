@@ -23,8 +23,6 @@ job:
 snippets:
   - name: script
     content: |
-      export HF_HOME=$PWD/data/huggingface
-
       # run_benchmarks.py takes the attention implementation only from a config
       # file. /tmp is inside the container.
       CONFIG=/tmp/config_${attn_implementation}.json

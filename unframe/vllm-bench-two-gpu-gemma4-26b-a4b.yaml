@@ -23,7 +23,6 @@ job:
 snippets:
   - name: script
     content: |
-      export HF_HOME=$PWD/data/huggingface
       # Don't capture the CUDA graphs a second time to measure their memory.
       export VLLM_MEMORY_PROFILER_ESTIMATE_CUDAGRAPHS=0
 

@@ -20,7 +20,6 @@ job:
 snippets:
   - name: script
     content: |
-      export HF_HOME=$PWD/data/huggingface
       cd benchmarks/accelerate
       python3 big_model_inference.py opt
 

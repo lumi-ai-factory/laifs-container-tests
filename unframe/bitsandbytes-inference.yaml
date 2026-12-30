@@ -22,7 +22,6 @@ job:
 snippets:
   - name: script
     content: |
-      export HF_HOME=$PWD/data/huggingface
       cd benchmarks/bitsandbytes
       python bnb_inference.py --model unsloth/Meta-Llama-3.1-8B --bits 8 --tokens 512 --prompt "Hamburg is in which country?\n"
 

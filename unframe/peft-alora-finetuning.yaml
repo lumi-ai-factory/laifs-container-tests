@@ -19,8 +19,6 @@ job:
 snippets:
   - name: script
     content: |
-      export HF_HOME=$PWD/data/huggingface
-
       cd benchmarks/peft
 
       python3 alora_finetuning.py \
