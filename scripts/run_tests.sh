@@ -3,20 +3,43 @@
 # Exit if any command fails, including any command of a pipeline
 set -eo pipefail
 
-if [[ $# -lt 3 ]]; then
-    echo "Usage: $0 <Slurm account> <SIF file> <release name> [<unframe tag>]" >&2
+usage() {
+    echo "Usage: $0 [<Slurm account>] <SIF file> [<release name> [<unframe tag>]]" >&2
+    echo "Without a Slurm account, the project comes from SBATCH_ACCOUNT, for example in .env" >&2
     exit 1
-fi
+}
 
-SLURM_ACCOUNT=$1
-SIF_PATH=$2
-RELEASE_NAME=$3
-UNFRAME_TAG=${4:-release}
+# The Slurm project comes first, if given. A project is never an existing file
+# or a name ending in .sif.
+SLURM_ACCOUNT=
+if [[ $# -ge 1 && ! -f $1 && $1 != *.sif ]]; then
+    SLURM_ACCOUNT=$1
+    shift
+fi
+[[ $# -ge 1 ]] || usage
+
+# Resolve the image path before moving to the repository root, which other
+# paths are relative to. Behind a symbolic link such as lumi-multitorch-latest.sif,
+# use the current image file, so it stays the same during the run.
+SIF_PATH=$(realpath "$1")
+cd "$(dirname "$(realpath "$0")")/.."
+
+# Local settings, such as the Slurm project in SBATCH_ACCOUNT
+if [[ -f .env ]]; then
+    source .env
+fi
+SLURM_ACCOUNT=${SLURM_ACCOUNT:-$SBATCH_ACCOUNT}
+[[ -n $SLURM_ACCOUNT ]] || usage
+
+UNFRAME_TAG=${3:-release}
 
 if [[ ! -f $SIF_PATH ]]; then
     echo "$0: SIF file not found: $SIF_PATH" >&2
     exit 1
 fi
+
+# Without a release name, or with an empty one, the name of the image file
+RELEASE_NAME=${2:-$(basename "$SIF_PATH" .sif)}
 
 SLURM_PARTITION=${SLURM_PARTITION:-standard-g}
 
@@ -51,14 +74,7 @@ EOF
 # Get ImageNet training data for LUMI AI guide PyTorch examples
 #
 
-IMAGENET_SOURCE=/appl/local/training/LUMI-AI-Guide/tiny-imagenet-dataset.hdf5
-IMAGENET_TARGET=benchmarks/pytorch/train_images.hdf5
-
-# Copy to a temporary file first, so that an interrupted copy isn't used
-if [ -f $IMAGENET_SOURCE ] && [ ! -f $IMAGENET_TARGET ]; then
-    cp $IMAGENET_SOURCE $IMAGENET_TARGET.tmp
-    mv $IMAGENET_TARGET.tmp $IMAGENET_TARGET
-fi
+scripts/prepare_data.sh $SIF_PATH imagenet
 
 #
 # Setup virtual environments
@@ -99,29 +115,13 @@ else
     JOB_TIMELIMIT=02:00:00
 fi
 
-# Keep the MIOpen kernel cache in node-local /tmp. Its SQLite database times
-# out on Lustre when many ranks write to it at the same time.
-export MIOPEN_CUSTOM_CACHE_DIR=/tmp/$USER-miopen-cache/$RELEASE_NAME
-export MIOPEN_USER_DB_PATH="${MIOPEN_CUSTOM_CACHE_DIR}"
+# $HOME not mounted in the containers, and caches of compiled kernels named
+# after the image file, the same as in prepare_data.sh and experiments/
+source scripts/container_env.sh "$(basename "$SIF_PATH" .sif)"
 
-# Keep the compiled kernels and graphs of each release between runs, so that
-# later runs don't compile them again. Without these settings, vLLM, Triton,
-# ROCm's run-time compiler (comgr) and tvm-ffi's PyTorch extension write to
-# $HOME and Inductor to /tmp.
-CACHE_DIR=$PWD/data/cache/$RELEASE_NAME
-export VLLM_CACHE_ROOT=$CACHE_DIR/vllm
-export TRITON_CACHE_DIR=$CACHE_DIR/triton
-export TORCHINDUCTOR_CACHE_DIR=$CACHE_DIR/torchinductor
-export AMD_COMGR_CACHE_DIR=$CACHE_DIR/comgr
-export TVM_FFI_CACHE_DIR=$CACHE_DIR/tvm-ffi
-mkdir -p $VLLM_CACHE_ROOT $TRITON_CACHE_DIR $TORCHINDUCTOR_CACHE_DIR $AMD_COMGR_CACHE_DIR $TVM_FFI_CACHE_DIR
-
-# Don't mount $HOME in the containers, so that packages in ~/.local or files
-# elsewhere in $HOME don't affect the tests
-export SINGULARITY_NO_HOME=1
-
-# Keep torchvision's pretrained weights with the other test data
-export TORCH_HOME=$PWD/data/torch
+# Put the nodes of each srun in the test's output, for the report, and give
+# each task a MIOpen user database of its own
+export SLURM_TASK_PROLOG=$PWD/scripts/task_prolog.sh
 
 # Additional environment variables for GPU tests can be set here. For example, to limit the number of hardware queues used by the GPU
 # export GPU_MAX_HW_QUEUES=2
