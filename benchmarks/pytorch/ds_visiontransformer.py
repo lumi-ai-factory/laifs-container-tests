@@ -123,13 +123,18 @@ with HDF5Dataset("train_images.hdf5", transform=transform) as full_train_dataset
     )
 
     train_sampler = DistributedSampler(train_dataset)
+    # Start the workers with fork, as before Python 3.14, where the default
+    # became forkserver. It would run this script again in each worker, and
+    # would need the dataset pickled, but its open HDF5 file can't be.
     train_loader = DataLoader(
-        train_dataset, sampler=train_sampler, batch_size=32, num_workers=7
+        train_dataset, sampler=train_sampler, batch_size=32, num_workers=7,
+        multiprocessing_context="fork",
     )
 
     val_sampler = DistributedSampler(val_dataset)
     val_loader = DataLoader(
-        val_dataset, sampler=val_sampler, batch_size=32, num_workers=7
+        val_dataset, sampler=val_sampler, batch_size=32, num_workers=7,
+        multiprocessing_context="fork",
     )
 
     train_model(args, model, criterion, optimizer, train_loader, val_loader, epochs=5)

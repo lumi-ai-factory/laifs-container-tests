@@ -69,8 +69,17 @@ with HDF5Dataset("train_images.hdf5", transform=transform) as full_train_dataset
     train_dataset, val_dataset = random_split(
         full_train_dataset, [train_size, val_size]
     )
-    train_loader = DataLoader(train_dataset, batch_size=32, shuffle=True, num_workers=7)
-    val_loader = DataLoader(val_dataset, batch_size=32, shuffle=True, num_workers=7)
+    # Start the workers with fork, as before Python 3.14, where the default
+    # became forkserver. It would run this script again in each worker, and
+    # would need the dataset pickled, but its open HDF5 file can't be.
+    train_loader = DataLoader(
+        train_dataset, batch_size=32, shuffle=True, num_workers=7,
+        multiprocessing_context="fork",
+    )
+    val_loader = DataLoader(
+        val_dataset, batch_size=32, shuffle=True, num_workers=7,
+        multiprocessing_context="fork",
+    )
     train_model(model, criterion, optimizer, train_loader, val_loader, epochs=5)
 
 torch.save(model.state_dict(), "vit_b_16_imagenet.pth")
