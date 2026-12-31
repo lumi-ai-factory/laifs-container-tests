@@ -5,135 +5,109 @@
 This repository provides a set of tests for benchmarking container images built using the
 [LUMI AI Factory container recipes](https://github.com/lumi-ai-factory/laifs-container-recipes).
 The included tests are intended to ensure that the container images perform well for running
-typical deep learning workloads.
-
-## Overview
-
-**This repository contains:**
-
-- **Unframe test files** for running tests on the LUMI supercomputer using the
-  [Unframe test runner](https://github.com/lumi-ai-factory/unframe) (WIP).
-- **Benchmarks** representative of the typical usage of deep learning libraries:
-    - **Benchmark files** for running deep learning workloads.
-    - **Source files** listing the origins of all benchmark files obtained from external sources.
-    - **Diff files** providing a Git-style summary of any local changes to external benchmark
-      files.
-- **Scripts** for running sets of tests as well as tracking local changes to external benchmark
-  files.
+typical deep learning workloads. The `unframe` directory has the test files for the
+[Unframe test runner](https://github.com/lumi-ai-factory/unframe) (WIP), `benchmarks` the
+benchmark files that the tests run, and `scripts` the scripts for preparing data, running tests
+and reporting their results.
 
 ## Benchmarks
 
-This section lists currently available benchmarks as well as the sources and licenses of any
-benchmark files. The Unframe tests listed for each benchmark can be found under the
-`unframe` directory.
+The tests of each library, and the sources and licenses of the benchmark files obtained from
+external sources:
 
-- Accelerate
-    - Tests:
-        - `accelerate-big-model-inference`
-    - Sources:
-        - [huggingface/accelerate](https://github.com/huggingface/accelerate)
-            - License: [Apache License 2.0](https://github.com/huggingface/accelerate/blob/main/LICENSE)
-- BitsAndBytes
-    - Tests:
-        - `bitsandbytes-inference`
-        - `bitsandbytes-inference-int8`
-    - Sources:
-        - [bitsandbytes-foundation/bitsandbytes](https://github.com/bitsandbytes-foundation/bitsandbytes)
-            - License: [MIT License](https://github.com/bitsandbytes-foundation/bitsandbytes/blob/main/LICENSE)
-- MPI
-    - Tests:
-        - `osu-intra-node-gcd2gcd-bw`
-        - `osu-inter-node-gcd2gcd-bw`
-- PEFT
-    - Tests:
-        - `peft-alora-finetuning`
-    - Sources:
-        - [huggingface/peft](https://github.com/huggingface/peft)
-            - License: [Apache License 2.0](https://github.com/huggingface/peft/blob/main/LICENSE)
-- PyTorch
-    - Tests:
-        - `pytorch-singlegpu`
-        - `pytorch-ddp-singlenode-srun`
-        - `pytorch-ddp-singlenode-torchrun`
-        - `pytorch-ddp-multinode-srun`
-        - `pytorch-ddp-multinode-torchrun`
-        - `pytorch-ds-singlenode-srun`
-        - `pytorch-ds-singlenode-torchrun`
-        - `pytorch-ds-multinode-srun`
-        - `pytorch-ds-multinode-torchrun`
-    - Sources:
-        - [Lumi-supercomputer/LUMI-AI-Guide](https://github.com/Lumi-supercomputer/LUMI-AI-Guide)
-            - License: [Attribution 4.0 International](https://github.com/Lumi-supercomputer/LUMI-AI-Guide/blob/main/LICENSE)
-- RCCL
-    - Tests:
-        - `rccl-inter-node-all-reduce-bw`
-- Transformers
-    - Tests:
-        - `transformers-inference`
-    - Sources:
-        - [huggingface/transformers](https://github.com/huggingface/transformers/tree/main)
-            - License: [Apache License 2.0](https://github.com/huggingface/transformers/blob/main/LICENSE)
-- vLLM
-    - Tests:
-        - `vllm-bench-single-gpu-llama31-8b`
-        - `vllm-bench-full-node-gpt-oss-120b`
-        - `vllm-bench-two-gpu-gemma4-26b-a4b`
+| Library | Tests | Source | License |
+|---|---|---|---|
+| Accelerate | `accelerate-*` | [huggingface/accelerate](https://github.com/huggingface/accelerate) | [Apache 2.0](https://github.com/huggingface/accelerate/blob/main/LICENSE) |
+| BitsAndBytes | `bitsandbytes-*` | [bitsandbytes-foundation/bitsandbytes](https://github.com/bitsandbytes-foundation/bitsandbytes) | [MIT](https://github.com/bitsandbytes-foundation/bitsandbytes/blob/main/LICENSE) |
+| MPI | `osu-*` | – | – |
+| PEFT | `peft-*` | [huggingface/peft](https://github.com/huggingface/peft) | [Apache 2.0](https://github.com/huggingface/peft/blob/main/LICENSE) |
+| PyTorch | `pytorch-*` | [Lumi-supercomputer/LUMI-AI-Guide](https://github.com/Lumi-supercomputer/LUMI-AI-Guide) | [CC BY 4.0](https://github.com/Lumi-supercomputer/LUMI-AI-Guide/blob/main/LICENSE) |
+| RCCL | `rccl-*` | – | – |
+| Transformers | `transformers-*` | [huggingface/transformers](https://github.com/huggingface/transformers) | [Apache 2.0](https://github.com/huggingface/transformers/blob/main/LICENSE) |
+| vLLM | `vllm-*` | – | – |
 
-For more detailed information, see the `ext.json` and `ext.diff` files included in each
-benchmark directory. The `ext.json` file contains permalinks to all files obtained from an
-external source, while any changes made to those files can be viewed in the `ext.diff` file.
-If you want to view the diff files with syntax highlighting, you can use, for example, the
-[Pygments CLI](https://pygments.org/docs/cmdline/).
+Each benchmark directory has an `ext.json` file with permalinks to the files obtained from
+external sources, and an `ext.diff` file with the local changes to them. To update the diff
+files after changing those files:
 
-Updating diff files
 ```bash
 python3 scripts/get_diffs.py
 ```
 
 ## Usage
 
-### Obtaining data for benchmarks
+The tests run on LUMI. The scripts read local settings from a `.env` file at the top of the
+repository, which git ignores: the LUMI project for the Slurm allocations and, if needed, a
+Hugging Face token for gated repositories and higher download rate limits. For example:
 
-This section lists any non-public models and datasets required by benchmarks. Some of these files
-might be available system-wide on LUMI. If you are working on LUMI, these files are copied to the
-respective benchmark directories when running `scripts/run_tests.sh`. Otherwise, you will need to
-do this manually. Models and datasets used by more than one benchmark should be stored under a
-directory named `data` at the top of the directory tree of this repository.
+```bash
+export SBATCH_ACCOUNT=<your-project-id>
+export HF_TOKEN=<your-hugging-face-token>
+```
 
-- `benchmarks/pytorch`
-    - [Tiny ImageNet](https://www.kaggle.com/c/tiny-imagenet) dataset
-        - This dataset is already available on LUMI in HDF5 format and is copied into the
-          benchmark directory when running `scripts/run_tests.sh`. On other systems, you need to
-          download and convert the dataset to HDF5 yourself. The
-          [LUMI AI guide](https://github.com/Lumi-supercomputer/LUMI-AI-Guide) provides
-          [instructions for doing this](https://github.com/Lumi-supercomputer/LUMI-AI-Guide/tree/870ca3bd4ae4c7df818f5eca4af9d251b0194ec9/3-file-formats#hdf5).
-        - Please have a look at the terms of access for the ImageNet dataset
-          [here](https://www.image-net.org/download.php).
+Keep the file private if it contains a token: `chmod 600 .env`.
+
+### Preparing data
+
+The tests download the models and datasets that they need when they first use them, into the
+`data` directory at the top of the repository. To prepare all of them beforehand, for example on
+a login node:
+
+```bash
+scripts/prepare_data.sh /appl/local/laifs/containers/lumi-multitorch-latest.sif
+```
+
+This downloads about 710 GB, 470 GB of which is the model of the multi-node vLLM test, which
+isn't in the default set of tests. To prepare only some items, list them after the image:
+`imagenet`, `torchvision` or any of the Hugging Face repositories in the script. With
+`--dry-run`, the script only shows what it would do.
+
+The PyTorch tests use the [Tiny ImageNet](https://www.kaggle.com/c/tiny-imagenet) dataset in
+HDF5 format, which the scripts copy into `benchmarks/pytorch` on LUMI. On other systems, convert
+it yourself by following the
+[LUMI AI guide](https://github.com/Lumi-supercomputer/LUMI-AI-Guide/tree/f38ac0ba6c6e16bda19ca468e96d00bb61226245/03-file-formats#hdf5),
+and see the [ImageNet terms of access](https://www.image-net.org/download.php).
 
 ### Running tests
 
-Tests are run using the Unframe test runner. Unframe accepts one or more test files that
-can be used to specify Slurm parameters, commands to run, as well as functions to parse
-and validate the obtained results. The `scripts/run_tests.sh` script
-installs dependencies for both the test runner and container image being tested, obtains a Slurm
-allocation, and runs all tests. For instance, to test the latest released container image, one
-can run the following command (with the placeholder project ID replaced with that of a real LUMI
-project).
+Tests are run using the Unframe test runner, from test files that specify Slurm parameters,
+commands to run, and functions to parse and validate the results. The `scripts/run_tests.sh`
+script installs the dependencies and runs a set of tests in parallel Slurm allocations. To test
+the latest released container image:
 
 ```bash
-bash scripts/run_tests.sh \
-    <your-project-id> \
-    /appl/local/laifs/containers/lumi-multitorch-latest.sif \
-    lumi-multitorch-latest
+scripts/run_tests.sh /appl/local/laifs/containers/lumi-multitorch-latest.sif
+```
+
+The arguments are `[<project>] <SIF file> [<release name> [<tag>]]`:
+
+- `<project>`: the LUMI project for the Slurm allocations, if it isn't in `SBATCH_ACCOUNT`.
+- `<SIF file>`: the container image to test.
+- `<release name>`: the name of the output directory and report, by default the name of the
+  image file behind any symbolic link. An empty name (`""`) keeps the default. The caches of
+  compiled kernels in `data/cache` are always named after the image file.
+- `<tag>`: the Unframe tag of the tests to run, by default `release`. The tags are at the top of
+  each test file.
+
+Two environment variables change the allocations:
+
+- `SLURM_PARTITION`: the partition, by default `standard-g`. With `dev-g`, the time limit of
+  each allocation is 1 hour instead of 2.
+- `NUM_SINGLE_NODE_GROUPS`: the number of one-node allocations, by default 3.
+
+For instance, to run the vLLM tests, including the multi-node test, which isn't in `release`:
+
+```bash
+scripts/run_tests.sh /appl/local/laifs/containers/lumi-multitorch-latest.sif "" vllm
 ```
 
 ### Inspecting results
 
-The parsed and validated results of any tests you run are printed to your terminal as part of a
-test report. Each run of `scripts/run_tests.sh` keeps its output in its own directory,
+The test report, with the results of each test and the nodes that it ran on, is printed to your
+terminal. Each run of `scripts/run_tests.sh` keeps its output in its own directory,
 `out/<release name>/<start time>/`:
 
-- `<release name>-test.md`: the test report
+- `<release name>-tests.md`: the test report
 - `reports/`: the report of each Slurm allocation
 - `stdio/`: the standard output and error streams of the tests
 - `perflogs/`: the parsed results and validation status of each test as CSV
@@ -152,5 +126,4 @@ We welcome contributions! Please open an
 ## License
 
 This project is licensed under the [MIT License](LICENSE). For the licensing information of
-external sources used in the projcet, please see the [Benchmarks section](#benchmarks).
-
+external sources used in the project, please see the [Benchmarks section](#benchmarks).
