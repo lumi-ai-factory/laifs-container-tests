@@ -16,8 +16,8 @@ export SINGULARITY_NO_HOME=1
 export HF_HOME=$PWD/data/huggingface
 export TORCH_HOME=$PWD/data/torch
 
-# MIOpen's SQLite cache times out on Lustre with many ranks. The user database
-# of each task goes in a subdirectory, set by scripts/task_prolog.sh.
+# MIOpen's SQLite cache times out on Lustre with many ranks. The srun PyTorch
+# tests give each rank a user database in a subdirectory.
 export MIOPEN_CUSTOM_CACHE_DIR=/tmp/$USER-miopen-cache/$1
 export MIOPEN_USER_DB_PATH=$MIOPEN_CUSTOM_CACHE_DIR
 

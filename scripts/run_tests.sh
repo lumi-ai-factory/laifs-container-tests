@@ -120,8 +120,8 @@ fi
 # after the image file, the same as in prepare_data.sh and experiments/
 source scripts/container_env.sh "$(basename "$SIF_PATH" .sif)"
 
-# Put the nodes of each srun in the test's output, for the report, and give
-# each task a MIOpen user database of its own
+# Put the nodes of each srun in the test's output, for the report, and create
+# the node-local MIOpen cache directory
 export SLURM_TASK_PROLOG=$PWD/scripts/task_prolog.sh
 
 # Additional environment variables for GPU tests can be set here. For example, to limit the number of hardware queues used by the GPU
