@@ -45,8 +45,8 @@ validate: |
   def validate(results, params):
       # (<name>, <value>, "<" for a maximum or ">" for a minimum, <limit>, <unit>)
       checks = [
-          ("loss", results.get("loss_avg"), "<", 5, ""),
-          ("accuracy", results.get("acc_avg"), ">", 5, " %"),
+          ("loss", results.get("loss_avg"), "<", 3, ""),
+          ("accuracy", results.get("acc_avg"), ">", 20, " %"),
           ("time", results.get("time_avg"), "<", 60, " s"),
       ]
 

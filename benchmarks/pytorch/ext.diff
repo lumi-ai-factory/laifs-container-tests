@@ -1,6 +1,6 @@
---- https://raw.githubusercontent.com/Lumi-supercomputer/LUMI-AI-Guide/6bc200c40cb1fc4220985b9500b45fe5c5b74c35/5-multi-gpu-and-node/ddp_visiontransformer.py
+--- https://raw.githubusercontent.com/Lumi-supercomputer/LUMI-AI-Guide/f38ac0ba6c6e16bda19ca468e96d00bb61226245/05-multi-gpu-and-node/ddp_visiontransformer.py
 +++ ddp_visiontransformer.py
-@@ -10,8 +10,7 @@
+@@ -9,8 +9,7 @@
  from torch.utils.data.distributed import DistributedSampler
  import sys
  
@@ -8,9 +8,9 @@
 -from resources.hdf5_dataset import HDF5Dataset
 +from hdf5_dataset import HDF5Dataset
  
- 
- # The performance of the CPU mapping needs to be tested
-@@ -70,6 +69,7 @@
+ def train_model(model, criterion, optimizer, train_loader, val_loader, epochs, rank):
+     # note that "cuda" is used as a general reference to GPUs,
+@@ -22,6 +21,7 @@
          start = time.time()
  
      for epoch in range(epochs):
@@ -18,41 +18,74 @@
          model.train()
          running_loss = 0.0
          for images, labels in train_loader:
-@@ -85,6 +85,7 @@
+@@ -37,8 +37,9 @@
  
          if rank == 0:
-             print(f"Epoch {epoch+1}, Loss: {running_loss/len(train_loader)}")
+             print(f"Epoch {epoch+1}, Training Loss: {running_loss/len(train_loader)}")
 +            print(f"Time: {round(time.time() - epoch_start, 2)}s")
  
-         # Validation step, note that only results from rank 0 are used here.
+-        # Validation step, note that only results from rank 0 are used here.
++        # Validation step, each rank on its own part of the validation set
          model.eval()
-@@ -105,9 +106,11 @@
-         print(f"Time elapsed (s): {time.time()-start}")
+         correct = 0
+         total = 0
+@@ -49,6 +50,11 @@
+                 _, predicted = torch.max(outputs, 1)
+                 total += labels.size(0)
+                 correct += (predicted == labels).sum().item()
++
++        # Sum the counts of all ranks, for the accuracy of the whole set
++        counts = torch.tensor([correct, total], device=device)
++        dist.all_reduce(counts)
++        correct, total = counts.tolist()
  
+         if rank == 0:
+             print(f"Validation Accuracy: {100 * correct / total}%")
+@@ -81,9 +87,11 @@
+     criterion = torch.nn.CrossEntropyLoss()
+     optimizer = torch.optim.Adam(model.parameters(), lr=0.001)
  
--with HDF5Dataset(
--    "../resources/train_images.hdf5", transform=transform
--) as full_train_dataset:
-+with HDF5Dataset("train_images.hdf5", transform=transform) as full_train_dataset:
-+    # Subset the dataset for benchmarking
-+    full_train_dataset = torch.utils.data.Subset(
-+        full_train_dataset, range(0, int(0.1 * len(full_train_dataset)))
-+    )
+-    with HDF5Dataset(
+-        "../resources/train_images.hdf5", transform=transform
+-    ) as full_train_dataset:
++    with HDF5Dataset("train_images.hdf5", transform=transform) as full_train_dataset:
++        # Subset the dataset for benchmarking
++        full_train_dataset = torch.utils.data.Subset(
++            full_train_dataset, range(0, int(0.1 * len(full_train_dataset)))
++        )
  
-     # Splitting the dataset into train and validation sets
-     train_size = int(0.8 * len(full_train_dataset))
-@@ -126,7 +129,7 @@
-         val_dataset, sampler=val_sampler, batch_size=32, num_workers=7
-     )
+         # Splitting the dataset into train and validation sets
+         train_size = int(0.8 * len(full_train_dataset))
+@@ -93,18 +101,21 @@
+         )
  
--    train_model(model, criterion, optimizer, train_loader, val_loader)
-+    train_model(model, criterion, optimizer, train_loader, val_loader, epochs=5)
+         train_sampler = DistributedSampler(train_dataset)
++        # Start the workers with fork, as before Python 3.14, where the default
++        # became forkserver. It would need the dataset pickled, but its open HDF5
++        # file can't be.
+         train_loader = DataLoader(
+-            train_dataset, sampler=train_sampler, batch_size=32, num_workers=7
++            train_dataset, sampler=train_sampler, batch_size=32, num_workers=7,
++            multiprocessing_context="fork",
+         )
  
-     dist.destroy_process_group()
+         val_sampler = DistributedSampler(val_dataset)
+         val_loader = DataLoader(
+-            val_dataset, sampler=val_sampler, batch_size=32, num_workers=7
++            val_dataset, sampler=val_sampler, batch_size=32, num_workers=7,
++            multiprocessing_context="fork",
+         )
  
---- https://raw.githubusercontent.com/Lumi-supercomputer/LUMI-AI-Guide/870ca3bd4ae4c7df818f5eca4af9d251b0194ec9/5-multi-gpu-and-node/ds_visiontransformer.py
+         train_model(model, criterion, optimizer, train_loader,
+-                    val_loader, epochs=10, rank=rank)
++                    val_loader, epochs=5, rank=rank)
+ 
+         dist.destroy_process_group()
+-
+-    torch.save(model.state_dict(), "vit_b_16_imagenet.pth")
+--- https://raw.githubusercontent.com/Lumi-supercomputer/LUMI-AI-Guide/f38ac0ba6c6e16bda19ca468e96d00bb61226245/05-multi-gpu-and-node/ds_visiontransformer.py
 +++ ds_visiontransformer.py
-@@ -10,8 +10,7 @@
+@@ -9,8 +9,7 @@
  from torch.utils.data.distributed import DistributedSampler
  import sys
  
@@ -60,9 +93,9 @@
 -from resources.hdf5_dataset import HDF5Dataset
 +from hdf5_dataset import HDF5Dataset
  
- parser = argparse.ArgumentParser()
- parser = deepspeed.add_config_arguments(parser)
-@@ -69,6 +68,7 @@
+ 
+ def train_model(args, model, criterion, optimizer, train_loader, val_loader, epochs, rank):
+@@ -22,6 +21,7 @@
          start = time.time()
  
      for epoch in range(epochs):
@@ -70,52 +103,84 @@
          model.train()
          running_loss = 0.0
          for images, labels in train_loader:
-@@ -86,6 +86,7 @@
+@@ -39,8 +39,9 @@
  
          if rank == 0:
              print(f"Epoch {epoch+1}, Loss: {running_loss/len(train_loader)}")
 +            print(f"Time: {round(time.time() - epoch_start, 2)}s")
  
-         # Validation step, note that only results from rank 0 are used here.
+-        # Validation step, note that only results from rank 0 are used here.
++        # Validation step, each rank on its own part of the validation set
          model.eval()
-@@ -108,9 +109,11 @@
-         print(f"Time elapsed (s): {time.time()-start}")
+         correct = 0
+         total = 0
+@@ -53,6 +54,11 @@
+                 _, predicted = torch.max(outputs, 1)
+                 total += labels.size(0)
+                 correct += (predicted == labels).sum().item()
++
++        # Sum the counts of all ranks, for the accuracy of the whole set
++        counts = torch.tensor([correct, total], device=model_engine.local_rank)
++        torch.distributed.all_reduce(counts)
++        correct, total = counts.tolist()
  
+         if rank == 0:
+             print(f"Accuracy: {100 * correct / total}%")
+@@ -85,9 +91,11 @@
  
--with HDF5Dataset(
--    "../resources/train_images.hdf5", transform=transform
--) as full_train_dataset:
-+with HDF5Dataset("train_images.hdf5", transform=transform) as full_train_dataset:
-+    # Subset the dataset for benchmarking
-+    full_train_dataset = torch.utils.data.Subset(
-+        full_train_dataset, range(0, int(0.1 * len(full_train_dataset)))
-+    )
+     deepspeed.init_distributed()
  
-     # Splitting the dataset into train and validation sets
-     train_size = int(0.8 * len(full_train_dataset))
-@@ -129,6 +132,6 @@
-         val_dataset, sampler=val_sampler, batch_size=32, num_workers=7
-     )
+-    with HDF5Dataset(
+-        "../resources/train_images.hdf5", transform=transform
+-    ) as full_train_dataset:
++    with HDF5Dataset("train_images.hdf5", transform=transform) as full_train_dataset:
++        # Subset the dataset for benchmarking
++        full_train_dataset = torch.utils.data.Subset(
++            full_train_dataset, range(0, int(0.1 * len(full_train_dataset)))
++        )
  
--    train_model(args, model, criterion, optimizer, train_loader, val_loader)
-+    train_model(args, model, criterion, optimizer, train_loader, val_loader, epochs=5)
+         # Splitting the dataset into train and validation sets
+         train_size = int(0.8 * len(full_train_dataset))
+@@ -97,15 +105,18 @@
+         )
  
- torch.save(model.state_dict(), "vit_b_16_imagenet.pth")
---- https://raw.githubusercontent.com/Lumi-supercomputer/LUMI-AI-Guide/6bc200c40cb1fc4220985b9500b45fe5c5b74c35/1-quickstart/visiontransformer.py
+         train_sampler = DistributedSampler(train_dataset)
++        # Start the workers with fork, as before Python 3.14, where the default
++        # became forkserver. It would need the dataset pickled, but its open HDF5
++        # file can't be.
+         train_loader = DataLoader(
+-            train_dataset, sampler=train_sampler, batch_size=32, num_workers=7
++            train_dataset, sampler=train_sampler, batch_size=32, num_workers=7,
++            multiprocessing_context="fork",
+         )
+ 
+         val_sampler = DistributedSampler(val_dataset)
+         val_loader = DataLoader(
+-            val_dataset, sampler=val_sampler, batch_size=32, num_workers=7
++            val_dataset, sampler=val_sampler, batch_size=32, num_workers=7,
++            multiprocessing_context="fork",
+         )
+ 
+-        train_model(args, model, criterion, optimizer, train_loader, val_loader, epochs=10, rank=rank)
+-
+-    torch.save(model.state_dict(), "vit_b_16_imagenet.pth")
++        train_model(args, model, criterion, optimizer, train_loader, val_loader, epochs=5, rank=rank)
+--- https://raw.githubusercontent.com/Lumi-supercomputer/LUMI-AI-Guide/f38ac0ba6c6e16bda19ca468e96d00bb61226245/01-quickstart/visiontransformer.py
 +++ visiontransformer.py
-@@ -4,9 +4,9 @@
+@@ -3,10 +3,10 @@
+ import torchvision.transforms as transforms
  from torchvision.models import vit_b_16
  import sys
- import os
 +import time
+ import os
  
 -sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 -from resources.hdf5_dataset import HDF5Dataset
 +from hdf5_dataset import HDF5Dataset
  
- # Define transformations for dataset
- transform = transforms.Compose(
-@@ -29,6 +29,7 @@
+ def train_model(model, criterion, optimizer, train_loader, val_loader, epochs):
+     # note that "cuda" is used as a general reference to GPUs,
+@@ -14,6 +14,7 @@
      device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
      model.to(device)
      for epoch in range(epochs):
@@ -123,30 +188,50 @@
          print(f"Starting epoch {epoch+1}.")
          model.train()
          running_loss = 0.0
-@@ -53,11 +54,15 @@
+@@ -38,6 +39,7 @@
                  total += labels.size(0)
                  correct += (predicted == labels).sum().item()
-         print(f"Accuracy: {100 * correct / total}%")
+         print(f"Validation Accuracy: {100 * correct / total}%")
 +        print(f"Time: {round(time.time() - epoch_start, 2)}s")
  
  
--with HDF5Dataset(
--    "../resources/train_images.hdf5", transform=transform
--) as full_train_dataset:
-+with HDF5Dataset("train_images.hdf5", transform=transform) as full_train_dataset:
-+    # Subset the dataset for benchmarking
-+    full_train_dataset = torch.utils.data.Subset(
-+        full_train_dataset, range(0, int(0.1 * len(full_train_dataset)))
-+    )
-+
-     # Splitting the dataset into train and validation sets
-     train_size = int(0.8 * len(full_train_dataset))
-     val_size = len(full_train_dataset) - train_size
-@@ -66,6 +71,6 @@
-     )
-     train_loader = DataLoader(train_dataset, batch_size=32, shuffle=True, num_workers=7)
-     val_loader = DataLoader(val_dataset, batch_size=32, shuffle=True, num_workers=7)
--    train_model(model, criterion, optimizer, train_loader, val_loader)
-+    train_model(model, criterion, optimizer, train_loader, val_loader, epochs=5)
+ if __name__ == "__main__":
+@@ -55,20 +57,28 @@
+     criterion = torch.nn.CrossEntropyLoss()
+     optimizer = torch.optim.Adam(model.parameters(), lr=0.001)
  
- torch.save(model.state_dict(), "vit_b_16_imagenet.pth")
+-    EPOCHS = 4
+-    with HDF5Dataset(
+-        "../resources/train_images.hdf5", transform=transform
+-    ) as full_train_dataset:
++    EPOCHS = 5
++    with HDF5Dataset("train_images.hdf5", transform=transform) as full_train_dataset:
++        # Subset the dataset for benchmarking
++        full_train_dataset = torch.utils.data.Subset(
++            full_train_dataset, range(0, int(0.1 * len(full_train_dataset)))
++        )
+         # Splitting the dataset into train and validation sets
+         train_size = int(0.8 * len(full_train_dataset))
+         val_size = len(full_train_dataset) - train_size
+         train_dataset, val_dataset = random_split(
+             full_train_dataset, [train_size, val_size]
+         )
+-        train_loader = DataLoader(train_dataset, batch_size=32, shuffle=True, num_workers=7)
+-        val_loader = DataLoader(val_dataset, batch_size=32, shuffle=True, num_workers=7)
+-        print(f"Training for {EPOCHS} epochs in total and then saving trained model.")
++        # Start the workers with fork, as before Python 3.14, where the default
++        # became forkserver. It would need the dataset pickled, but its open HDF5
++        # file can't be.
++        train_loader = DataLoader(
++            train_dataset, batch_size=32, shuffle=True, num_workers=7,
++            multiprocessing_context="fork",
++        )
++        val_loader = DataLoader(
++            val_dataset, batch_size=32, shuffle=True, num_workers=7,
++            multiprocessing_context="fork",
++        )
++        print(f"Training for {EPOCHS} epochs in total.")
+         train_model(model, criterion, optimizer, train_loader, val_loader, epochs=EPOCHS)
+-
+-    print("Saving model to vit_b_16_imagenet.pth")
+-    torch.save(model.state_dict(), "vit_b_16_imagenet.pth")

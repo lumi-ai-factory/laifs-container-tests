@@ -32,7 +32,10 @@ snippets:
 
       cd benchmarks/pytorch
 
+      # Bind each rank to the CPU cores and memory closest to its GPU, as in
+      # the LUMI AI Guide
       python3 -m torch.distributed.run \
+          --numa-binding=exclusive \
           --nnodes=$SLURM_STEP_NUM_NODES \
           --nproc_per_node=$SLURM_GPUS_PER_NODE \
           --rdzv-id=$SLURM_JOB_ID \
@@ -59,9 +62,9 @@ validate: |
   def validate(results, params):
       # (<name>, <value>, "<" for a maximum or ">" for a minimum, <limit>, <unit>)
       checks = [
-          ("loss", results.get("loss_avg"), "<", 5, ""),
-          ("accuracy", results.get("acc_avg"), ">", 5, " %"),
-          ("time", results.get("time_avg"), "<", 60, " s"),
+          ("loss", results.get("loss_avg"), "<", 4, ""),
+          ("accuracy", results.get("acc_avg"), ">", 7, " %"),
+          ("time", results.get("time_avg"), "<", 9, " s"),
       ]
 
       def check(name, value, op, limit, unit):
