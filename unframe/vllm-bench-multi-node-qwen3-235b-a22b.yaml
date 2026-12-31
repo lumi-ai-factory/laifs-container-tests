@@ -1,0 +1,180 @@
+name: vllm-bench-multi-node-qwen3-235b-a22b
+tags: [vllm, vllm_multi_node]
+description: |
+  vLLM serving throughput of the Qwen3-235B-A22B mixture-of-experts model in
+  bf16 on two nodes, tensor parallel within each node and pipeline parallel
+  between them, measured with 1000 prompts after 100 warm-up prompts.
+
+job:
+  - srun
+  - --time 01:00:00
+  - --nodes 2
+  - --ntasks-per-node 1
+  - --gpus-per-node 8
+  - --cpus-per-task 56
+  # Stop the other nodes a minute after the first one is done, if they don't
+  # stop by themselves
+  - --wait 60
+  - --label
+  - singularity
+  - run
+  - --env MAP_HIP_TO_ROCR_VISIBLE_DEVICES=1
+  - "{{ extra_args.sif }}"
+  - bash -c
+  - "{{ snippet.script }}"
+
+snippets:
+  - name: script
+    content: |
+      # Don't capture the CUDA graphs a second time to measure their memory.
+      export VLLM_MEMORY_PROFILER_ESTIMATE_CUDAGRAPHS=0
+      MODEL=Qwen/Qwen3-235B-A22B-Instruct-2507
+
+      # One task per node: task 0 runs on the first node, which runs the API
+      # server and coordinates the workers. scontrol isn't available in the
+      # container. Ports from the job ID, below 32768.
+      MASTER_ADDR="nid$(echo $SLURM_STEP_NODELIST | grep -Eo '[0-9]+' | head -n 1)"
+      MASTER_PORT=2${SLURM_JOB_ID: -4}
+      API_PORT=1${SLURM_JOB_ID: -4}
+      # Files for coordinating the nodes, on the shared file system
+      RUN_DIR=$PWD/data/vllm-multi-node/$SLURM_JOB_ID.$SLURM_STEP_ID
+      mkdir -p $RUN_DIR
+
+      SERVE=(vllm serve $MODEL
+          --tensor-parallel-size 8 --pipeline-parallel-size $SLURM_NTASKS
+          --nnodes $SLURM_NTASKS --node-rank $SLURM_PROCID
+          --master-addr $MASTER_ADDR --master-port $MASTER_PORT)
+
+      #
+      # Other nodes: workers only, from the end of the download until the
+      # first node is done
+      #
+
+      if [[ $SLURM_PROCID != 0 ]]; then
+          until [[ -e $RUN_DIR/downloaded || -e $RUN_DIR/done ]]; do
+              sleep 5
+          done
+          # Fail if the first node failed before the workers started
+          [[ -e $RUN_DIR/downloaded && ! -e $RUN_DIR/done ]] || exit 1
+
+          # A session of its own, so that the workers can be stopped as a group
+          setsid "${SERVE[@]}" --headless &
+          PID=$!
+          while kill -0 $PID 2>/dev/null && [[ ! -e $RUN_DIR/done ]]; do
+              sleep 2
+          done
+          # Up to 30 s to stop, then kill
+          # The process itself too, in case it has no session of its own yet
+          kill -TERM -- -$PID $PID 2>/dev/null || true
+          for i in {1..30}; do
+              kill -0 -- -$PID 2>/dev/null || kill -0 $PID 2>/dev/null || break
+              sleep 1
+          done
+          kill -KILL -- -$PID $PID 2>/dev/null || true
+          # Fail if the workers stopped before the first node was done
+          [[ -e $RUN_DIR/done ]]
+          exit
+      fi
+
+      #
+      # First node: the download, the API server and the benchmark
+      #
+
+      # Stop the API server, which stops its engine and workers in order, and
+      # after 30 s whatever is left of them
+      stop_server() {
+          kill -TERM $SERVER_PID 2>/dev/null || true
+          for i in {1..30}; do
+              kill -0 -- -$SERVER_PID 2>/dev/null || break
+              sleep 1
+          done
+          kill -KILL -- -$SERVER_PID 2>/dev/null || true
+          wait $SERVER_PID 2>/dev/null || true
+      }
+
+      # Tell the other nodes to stop, also if this node fails
+      trap "touch $RUN_DIR/done" EXIT
+
+      # Download the model once, before the other nodes start. Files that are
+      # already downloaded are skipped. The first download of the 470 GB takes
+      # long enough that it's better done beforehand, for example on a login
+      # node:
+      #   scripts/prepare_data.sh <SIF file> Qwen/Qwen3-235B-A22B-Instruct-2507
+      hf download $MODEL --quiet > /dev/null || exit 1
+      touch $RUN_DIR/downloaded
+
+      # Only for the benchmark on this node, not for other users of the network
+      setsid "${SERVE[@]}" --host 127.0.0.1 --port $API_PORT &
+      SERVER_PID=$!
+
+      SECONDS=0
+      until curl -sf -o /dev/null http://127.0.0.1:$API_PORT/health; do
+          if ! kill -0 $SERVER_PID 2>/dev/null; then
+              echo "The vLLM server exited" >&2
+              exit 1
+          fi
+          if (( SECONDS > 1800 )); then
+              echo "The vLLM server did not start in 30 min" >&2
+              stop_server
+              exit 1
+          fi
+          sleep 10
+      done
+
+      # The same prompts as the single-node vLLM tests, all sent at once
+      vllm bench serve \
+          --backend vllm \
+          --model $MODEL \
+          --host 127.0.0.1 \
+          --port $API_PORT \
+          --dataset-name random \
+          --random-input-len 256 \
+          --random-output-len 128 \
+          --ignore-eos \
+          --num-prompts 1000 \
+          --num-warmups 100 \
+          --save-result \
+          --result-dir $RUN_DIR \
+          --result-filename bench-serve.json
+      STATUS=$?
+
+      # The summary of the results on one line, without the values of each
+      # request
+      jq -r '"vllm bench serve results: " + (with_entries(select(.value | type != "array")) | tojson)' \
+          $RUN_DIR/bench-serve.json
+
+      stop_server
+      exit $STATUS
+
+parse: |
+  def parse(text, params):
+      import json, re
+
+      # The summary that the script prints, after srun's "0: " label
+      m = re.search(r"vllm bench serve results: (\{.*\})", text)
+      return json.loads(m.group(1)) if m else {}
+
+validate: |
+  def validate(results, params):
+      # Limits from the first run (2474 / 825 tok/s), until there are more
+      # (<name>, <value>, "<" for a maximum or ">" for a minimum, <limit>, <unit>)
+      checks = [
+          ("total", results.get("total_token_throughput"), ">", 2100, " tok/s"),
+          ("output", results.get("output_throughput"), ">", 700, " tok/s"),
+      ]
+
+      def check(name, value, op, limit, unit):
+          if value is None:
+              return False, f"{name} not parsed"
+          ok = value <= limit if op == "<" else value >= limit
+          return ok, f"{name} {round(value, 2):.10g}{unit} ({op} {limit:g}{unit})" + ("" if ok else " (FAIL)")
+
+      oks, messages = zip(*[check(*c) for c in checks])
+      ok, message = all(oks), "; ".join(messages)
+      # Failed requests only when there are some, so that the message usually
+      # has the same names as in the other vLLM tests
+      failed = results.get("failed")
+      if failed:
+          ok = False
+          message += f"; failed {failed} of {results.get('num_prompts')} requests (FAIL)"
+      return (ok, message)
