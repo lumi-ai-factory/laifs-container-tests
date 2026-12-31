@@ -38,6 +38,13 @@ snippets:
       export WORLD_SIZE=$SLURM_NTASKS
       export LOCAL_WORLD_SIZE=$SLURM_GPUS_PER_NODE
 
+      # Check for the dump signal of a hang in the TCPStore only in rank 0, which
+      # hosts it. In the other ranks, PyTorch's NCCL heartbeat monitor prints
+      # errors at the end when rank 0 exits first.
+      if [[ $SLURM_PROCID != 0 ]]; then
+          export TORCH_NCCL_DUMP_ON_TIMEOUT=0
+      fi
+
       cd benchmarks/pytorch
 
       python3 ddp_visiontransformer.py
